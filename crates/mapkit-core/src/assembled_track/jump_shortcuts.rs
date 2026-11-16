@@ -162,7 +162,7 @@ pub fn source(count: usize, branch: bool) -> Result<Source> {
             .map(|(i, &p)| Platform {
                 position_cm: p,
                 forward: direction(p, positions.get(i + 1).copied().unwrap_or(merge)),
-                size_cm: [600, 40, 400],
+                size_cm: [300, 40, 400],
                 jump_height_cm: 125,
             })
             .collect();
@@ -316,7 +316,9 @@ pub(super) fn validate(s: &Source, pieces: &[Piece]) -> Result<()> {
             }
         }
         for p in &j.platforms {
-            if p.size_cm != [600, 40, 400] || p.jump_height_cm != 125 {
+            if (p.size_cm != [300, 40, 400] && p.size_cm != [600, 40, 400])
+                || p.jump_height_cm != 125
+            {
                 return Err(fail());
             }
         }

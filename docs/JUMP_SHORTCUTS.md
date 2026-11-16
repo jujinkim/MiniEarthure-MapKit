@@ -38,7 +38,7 @@ ordered common checkpoints; platform order is not a completion requirement.
 A forward start-ring crossing enables dedicated controls. Each real platform
 contact sets travel-direction speed to exactly 80 km/h and computes vertical
 launch speed separately using the next landing height, common Runtime drag and
-a bounded 1.25 m apex. Platforms are 6×4 m, with 40 cm solids and 16 m centre
+a bounded 1.25 m apex. Platforms are 3×4 m (existing saved maps retain their authored 6×4 m dimensions), with 40 cm solids and 16 m centre
 spacing; small alternating lateral offsets allow steering correction. Rings carry no ordinary air-ring acceleration in these
 routes. Acceleration/braking change flight distance; steering moves sideways in
 the section frame. Glide, boost and Shift air turn remain blocked until exit or
