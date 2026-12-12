@@ -608,10 +608,15 @@ impl MapKitBridge {
     #[func]
     fn checkpoint_edit_allowed(&self, checkpoints: GString, candidate: GString, replace: i64) -> GString {
         response((|| {
-            let points: Vec<mapkit_core::course::Checkpoint> = mapkit_package::parse_resource_json(checkpoints.to_string().as_bytes())
-                .and_then(|v| serde_json::from_value(v).map_err(|e| mapkit_core::error("E_CHECKPOINT", e.to_string())))?;
-            let next: mapkit_core::course::Checkpoint = serde_json::from_str(&candidate.to_string())
-                .map_err(|e| mapkit_core::error("E_CHECKPOINT",e.to_string()))?;
+            // The engine parses all JSON numbers as floats. A probe or reloaded
+            // draft must round-trip through the same exact integers as a new gate.
+            if checkpoints.len() > 128 * 1024 || candidate.len() > 2048 {
+                return Err(mapkit_core::error("E_CHECKPOINT", "gate edit exceeds the working limit"));
+            }
+            let points: Vec<mapkit_core::course::Checkpoint> = serde_json::from_value(engine_value(&checkpoints.to_string())?)
+                .map_err(|e| mapkit_core::error("E_CHECKPOINT", e.to_string()))?;
+            let next: mapkit_core::course::Checkpoint = serde_json::from_value(engine_value(&candidate.to_string())?)
+                .map_err(|e| mapkit_core::error("E_CHECKPOINT", e.to_string()))?;
             if points.len()>64 || replace < -1 || replace >= points.len() as i64 {
                 return Err(mapkit_core::error("E_CHECKPOINT","invalid edit index"));
             }

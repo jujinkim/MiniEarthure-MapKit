@@ -307,7 +307,9 @@ earlier documents keep their bytes, world hashes and generated geometry.
   If gates are removed the course ID is recalculated and prior completion evidence
   is omitted. Racing requires at least two effective gates. Authoring rejects new
   overlaps. `CourseBody.effective_indices`, `Course.effective` and the Godot APIs
-  share this rule.
+  share this rule. The Godot checkpoint editor accepts exact integral JSON
+  numbers from a surface probe or reloaded draft. A fractional centimetre
+  fails input validation before the overlap test.
 - Continuous capsule entry geometry is MapKit-owned; consumers own authoritative
   progress and resets. Surface labels are hints, not completion constraints.
 - Completion references name bounded opaque records by hash, size and
