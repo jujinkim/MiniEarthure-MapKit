@@ -44,6 +44,15 @@ func run() -> void:
 	var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
 	check(not hit.is_empty(),"ray from carriageway hits the metal rail")
 	if not hit.is_empty(): check(not hit.collider.get_meta("recovery_surface"),"contact is excluded from recovery")
+	# Between posts on the sloping elevated deck, the inside face is flush at
+	# wheel and body heights and the driving lane is clear right up to it.
+	for x in [18.5, 19.0, 19.5, 20.0]:
+		for h in [0.08, 0.30]:
+			var origin := Vector3(x, 4.0 + (x - 10.0) / 28.0 + h, -12)
+			var ray := PhysicsRayQueryParameters3D.create(origin, origin + Vector3.FORWARD * 3)
+			var barrier := world.get_world_3d().direct_space_state.intersect_ray(ray)
+			check(not barrier.is_empty() and absf(barrier.position.z + 14.0) < 0.015,
+				"continuous parapet outside sloping lane at " + str(origin))
 	if DisplayServer.get_name() != "headless":
 		var environment := WorldEnvironment.new(); environment.environment=Environment.new()
 		environment.environment.background_mode=Environment.BG_COLOR;environment.environment.background_color=Color("aabecb")

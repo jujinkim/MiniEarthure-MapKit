@@ -19,8 +19,8 @@ pub struct RoadPaint {
     pub paths: BTreeMap<String, Vec<RoadPaintSegment>>,
     pub edges: BTreeMap<String, Vec<[Vertex; 2]>>,
     /// Roads whose compacted local path or exterior still exceeds the 128-segment
-    /// shader cap, with the larger count. Their paint is left out of `paths` and
-    /// `edges` for these bounds: a display degradation, never a cell failure.
+    /// shader cap, with the larger count. Losing a complex exterior does not
+    /// cost a usable centre line or its lane markings.
     pub overflow: BTreeMap<String, usize>,
 }
 impl RoadPaint {
@@ -79,7 +79,16 @@ impl MapDocument {
             }
         }
         let mut work=0;
-        for edges in result.edges.values_mut() {*edges=compact_edges(edges,&mut work)?;}
+        for edges in result.edges.values_mut() {
+            let compact = compact_edges(edges, 1.0, &mut work)?;
+            // Refit the original exterior, never the already simplified line.
+            // The deviation stays within half of the six-centimetre stripe.
+            *edges = if compact.len() > RoadPaint::SEGMENTS {
+                compact_edges(edges, 3.0, &mut work)?
+            } else {
+                compact
+            };
+        }
         for r in self.roads.iter().filter(|r| r.markings.is_some()
             && r.points.windows(2).any(|s|hit(s,bounds,widest(r)/2+100))) {
             crate::cancellation::checkpoint()?;
@@ -179,7 +188,7 @@ impl MapDocument {
             } else {
                 240.0
             };
-            let indices=compact_path(&path,&mut work)?;
+            let indices=compact_path(&path,1.0,&mut work)?;
             for indices in indices.windows(2) {
                 let s=[path[indices[0]],path[indices[1]]];
                 let len = length(s[0].0, s[1].0);
@@ -208,23 +217,25 @@ impl MapDocument {
             }
         }
         for id in result.overflow.keys() {
-            result.paths.remove(id);
+            if result.paths.get(id).is_some_and(|v| v.len() > RoadPaint::SEGMENTS) {
+                result.paths.remove(id);
+            }
             result.edges.remove(id);
         }
         Ok(result)
     }
 }
 
-/// Presentation alone merges almost-collinear samples of every road within one
-/// source centimetre. Collision keeps every authored sample. Work and shader caps
+/// Merge nearly collinear display samples within the requested centimetres.
+/// Collision keeps every authored sample. Work and shader caps
 /// stay unchanged, and path stations are measured before compaction across all cells.
-fn compact_path(path:&[(Vertex,f64)],work:&mut usize)->Result<Vec<usize>> {
+fn compact_path(path:&[(Vertex,f64)],tolerance:f64,work:&mut usize)->Result<Vec<usize>> {
     if path.len()<3{return Ok((0..path.len()).collect());}
     let mut keep=BTreeSet::from([0,path.len()-1]);let mut pending=vec![(0,path.len()-1)];
     while let Some((lo,hi))=pending.pop() {
         let a=path[lo].0.map(|v|v as f64);let b=path[hi].0.map(|v|v as f64);
         let delta=std::array::from_fn::<_,3,_>(|j|b[j]-a[j]);let length=delta.iter().map(|n|n*n).sum::<f64>();
-        let mut maximum=1.0;let mut split=None;
+        let mut maximum=tolerance*tolerance;let mut split=None;
         for i in lo+1..hi {
             crate::roads::tick(work,1)?;
             let p=path[i].0.map(|v|v as f64);
@@ -238,7 +249,7 @@ fn compact_path(path:&[(Vertex,f64)],work:&mut usize)->Result<Vec<usize>> {
     Ok(keep.into_iter().collect())
 }
 
-fn compact_edges(edges:&[[Vertex;2]],work:&mut usize)->Result<Vec<[Vertex;2]>> {
+fn compact_edges(edges:&[[Vertex;2]],tolerance:f64,work:&mut usize)->Result<Vec<[Vertex;2]>> {
     let mut adjacent=BTreeMap::<Vertex,Vec<usize>>::new();
     for (i,edge) in edges.iter().enumerate(){for p in edge {adjacent.entry(*p).or_default().push(i);}}
     let mut used=BTreeSet::new();let mut out=Vec::new();
@@ -257,7 +268,7 @@ fn compact_edges(edges:&[[Vertex;2]],work:&mut usize)->Result<Vec<[Vertex;2]>> {
             let Some(&next)=adjacent[&at].iter().find(|&&n|!used.contains(&n)&&edges[n][!forward as usize]==at) else{break;};i=next;
         }
         if !forward{path.reverse();}
-        for pair in compact_path(&path,work)?.windows(2){out.push([path[pair[0]].0,path[pair[1]].0]);}
+        for pair in compact_path(&path,tolerance,work)?.windows(2){out.push([path[pair[0]].0,path[pair[1]].0]);}
     }
     Ok(out)
 }

@@ -62,23 +62,31 @@ safety furniture, placement intersection and regional influence margin.
 ## Safety solids
 
 - Every elevated/bridge exterior, including an unconnected deck end, gets 80 cm
-  safety furniture outside the carriageway. Bridges: 20×20 cm base plus two metal
-  rails; elevated roads: two metal rails. 8 cm posts every 200 cm, stationed
-  before cell clipping. Tunnel/underpass portals stay open; there is no jump opening.
+  safety furniture outside the carriageway. A continuous 20 cm wide, 48 cm
+  high concrete parapet starts flush at deck level and follows the outer edge.
+  A recessed metal rail runs at 70–80 cm on 8 cm posts every 200 cm,
+  stationed before cell clipping. Tunnel and underpass portals stay open.
 - Visible rail/post/base pieces are the same convexes used for collision and
   occupancy. IDs end in `:safety:metal` or `:safety:base` and are reserved. They are
   not spawn/recovery surfaces; metal is a renderer material only.
 - Manual facilities are preserved; intersections fail with road, facility and
   position diagnostics. Sloping/diagonal pieces use SAT after AABB checks. Placement
   boxes and custom convexes use their full authored yaw and the same rounded
-  vertices as generated collision.
+  vertices as generated collision. Prepared generation queries the authored
+  placement index across each entire safety solid, including its far end across
+  a cell boundary. The cost estimate charges twelve triangles per enclosed
+  prism and reserves the clipping fan allowance only for boundary envelopes.
 
 ## Work and memory
 
 - Spatial/regional influence includes curve mouths and outer furniture. Costs
   include convex/occupied pieces, rendered triangles, IDs and paint uniforms.
   Cancellation, local plan budgets and paint work ticks reject excess work; paint
-  over the 128-segment shader cap only drops that road's paint in the cell.
+  over the 128-segment shader cap affects only that road in the cell.
+  Overlong exterior lines are refit from the original chain to half the paint
+  width (3 cm). If they still overflow, a fitting centre path keeps its lane
+  markings. The shader selects the nearest path by squared distance and computes
+  signed distance once. Repeated faces share a material key per object and surface.
 - Placement validation builds one transient road bounds/endpoint index per
   document; courtyard checks compare corridor polygons directly with building
   rings. Buildings above tunnels require 50 cm between their base and every

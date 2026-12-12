@@ -427,10 +427,10 @@ void fragment() {
             vec2 dir=delta/max(len,0.001);
             float t=dot(p-a,dir);
             vec2 separation=p-a-dir*clamp(t,0.0,len);
-            float distance=length(separation);
-            if(distance<nearest) {
-                nearest=distance;
-                across=sign(dot(p-a,vec2(-dir.y,dir.x)))*distance;
+            float distance_sq=dot(separation,separation);
+            if(distance_sq<nearest) {
+                nearest=distance_sq;
+                across=sign(dot(p-a,vec2(-dir.y,dir.x)));
                 station=road_metrics[i].y+clamp(t,0.0,len);
                 half_width=road_metrics[i].x*0.5;
                 period=road_metrics[i].z;
@@ -439,6 +439,7 @@ void fragment() {
                 body=(t>=-0.005 && t<=len+0.005) || (station>0.005 && station<total-0.005);
             }
         }
+        across*=sqrt(nearest);
         // Footprints along the path (station) and across it.
         float fs=paint_footprint(along,pdx,pdy);
         float fa=paint_footprint(vec2(-along.y,along.x),pdx,pdy);

@@ -1330,9 +1330,10 @@ impl PreparedPlacements {
 }
 impl PreparedPlacements {
     pub(crate) fn authored_candidates<'a>(&self, d: &'a MapDocument, cell: Cell) -> Result<Vec<&'a Placement>> {
-        let mut work = 0;
-        Ok(self.index.query(&d.cell_bounds(cell)?, &mut work)?.into_iter()
-            .filter_map(|i| d.placements.get(i)).collect())
+        self.authored_in(d, &d.cell_bounds(cell)?, &mut 0)
+    }
+    pub(crate) fn authored_in<'a>(&self, d: &'a MapDocument, area: &Bounds, work: &mut usize) -> Result<Vec<&'a Placement>> {
+        Ok(self.index.query(area, work)?.into_iter().filter_map(|i| d.placements.get(i)).collect())
     }
     fn source_clear(&self, d: &MapDocument, poly: &[Point], margin: i64, work: &mut usize) -> Result<bool> {
         if !poly.iter().all(|p| d.bounds.contains(*p)) { return Ok(false); }

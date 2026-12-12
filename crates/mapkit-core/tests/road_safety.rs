@@ -84,10 +84,16 @@ fn bridge_base_rail_posts_caps_and_spawn_exclusion_match_collision() {
             !solids.iter().any(|s| contains(s, [2500, 650, 2500])),
             "full carriageway remains open"
         );
-        assert_eq!(
-            solids.iter().any(|s| contains(s, [2500, 610, 2710])),
-            kind == RoadKind::Bridge
-        );
+        for x in (1100..3100).step_by(17) {
+            for (edge, sign) in [(2300, -1), (2700, 1)] {
+                for h in [2, 10, 26, 40, 47] {
+                    assert!(solids.iter().any(|s| contains(s, [x, 600 + h, edge + sign])),
+                        "continuous wheel and body contact at {x}/{edge}/{h}");
+                    assert!(!solids.iter().any(|s| contains(s, [x, 600 + h, edge - sign])),
+                        "furniture intrudes into carriageway at {x}/{edge}/{h}");
+                }
+            }
+        }
         for convex in &c.chunk.asset_convexes {
             assert!(convex.shape.valid(1000000000));
         }
@@ -193,7 +199,15 @@ fn adjacent_cells_share_unclipped_rail_heights_posts_and_paint_phase() {
     let a = generated(&d, Cell { x: 0, y: 0 });
     let b = generated(&d, Cell { x: 1, y: 0 });
     let common: Vec<_> = a.solids.iter().filter(|s| b.solids.contains(s)).collect();
-    assert!(common.len() >= 6, "rails and crossing posts retained whole");
+    assert!(common.len() >= 4, "both parapets and rails retained whole");
+    for solid in common {
+        if solid.object_id.ends_with(":safety:base") {
+            let z = if contains(solid, [5000, 910, 2710]) { 2710 } else { 2290 };
+            for x in [4999, 5000, 5001] {
+                assert!(contains(solid, [x, 910, z]), "solid barrier spans slope seam");
+            }
+        }
+    }
     let pa = d.road_paint(&d.cell_bounds(a.chunk.cell).unwrap()).unwrap();
     let pb = d.road_paint(&d.cell_bounds(b.chunk.cell).unwrap()).unwrap();
     assert_eq!(
@@ -424,6 +438,24 @@ fn narrow_ground_retrace_generates_a_supported_terminal_surface() {
         let c = generated(&d, d.cell_at(position_cm).unwrap());
         assert!(c.chunk.spawn(&SpawnRequest { position_cm, surface_id: "road".into() }).is_ok(), "missing road at {position_cm:?}");
     }
+}
+
+#[test]
+fn interior_parapet_cost_and_prepared_occupancy_match_the_mesh() {
+    let mut d = source(RoadKind::Elevated, vec![[1000, 500, 1000], [6000, 900, 6000]]);
+    d.cell_size_cm = 10000;
+    d.roads[0].sidewalk_cm = None;
+    d.placements.push(Placement { id: "shelter".into(), asset_id: "builtin:bus_shelter".into(),
+        position: [2802, 0, 3198], quarter_turns: 0, yaw_offset_mdeg: 45000 });
+    let cell = Cell { x: 0, y: 0 };
+    let prepared = PreparedMap::new(d.clone()).unwrap();
+    let cost = prepared.estimate(cell, 200000).unwrap();
+    let result = prepared.generate_with_occupancy(cell, None, 200000, Some(20000)).unwrap();
+    let direct = generated(&d, cell);
+    assert_eq!(result.chunk, direct.chunk);
+    assert_eq!(result.solids, direct.solids);
+    let faces = result.chunk.triangles.len() as u64;
+    assert!(faces <= cost.triangles && cost.triangles < 2 * faces, "{faces} actual vs {cost:?}");
 }
 
 #[test]

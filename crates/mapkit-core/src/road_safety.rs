@@ -8,7 +8,19 @@ use crate::{
 
 pub(crate) const OUTSET_CM: i64 = 20;
 
-pub(crate) fn generate(d: &MapDocument, edges: &[Edge], b: &mut Builder) -> Result<()> {
+// Both deck types need a continuous wheel/body contact face. Posts and the
+// handrail are recessed behind it, even at full suspension compression.
+const PARAPET_CM: i64 = 48;
+const RAIL_BOTTOM_CM: i64 = 70;
+pub(crate) const SPANS: u64 = 2;
+
+pub(crate) fn generate(
+    d: &MapDocument,
+    edges: &[Edge],
+    b: &mut Builder,
+    prepared: Option<&crate::placement::PreparedPlacements>,
+) -> Result<()> {
+    let mut work = 0;
     let mut posts = BTreeSet::new();
     for edge in edges {
         if !matches!(edge.road.kind, RoadKind::Bridge | RoadKind::Elevated)
@@ -21,20 +33,15 @@ pub(crate) fn generate(d: &MapDocument, edges: &[Edge], b: &mut Builder) -> Resu
         if len < 1.0 {
             continue;
         }
-        let bridge = edge.road.kind == RoadKind::Bridge;
-        if bridge {
-            piece(d, b, edge, edge.a, edge.b, 0, 20, 0, 20, "base")?;
-        }
-        for (bottom, top) in if bridge {
-            [(40, 48), (72, 80)]
-        } else {
-            [(42, 56), (66, 80)]
-        } {
-            piece(d, b, edge, edge.a, edge.b, bottom, top, 4, 12, "metal")?;
-        }
+        let stations = post_range(edge, &b.bounds);
+        let mut emit = |a, c, bottom, top, inside, outside, material| {
+            piece(d, b, edge, a, c, bottom, top, inside, outside, material, prepared, &mut work)
+        };
+        emit(edge.a, edge.b, 0, PARAPET_CM, 0, OUTSET_CM, "base")?;
+        emit(edge.a, edge.b, RAIL_BOTTOM_CM, 80, 4, 12, "metal")?;
         // Stationing is fixed on the complete source edge/junction before cell
         // clipping. A neighboring cell therefore receives identical posts.
-        let Some((first, last)) = post_range(edge, &b.bounds) else {
+        let Some((first, last)) = stations else {
             continue;
         };
         let mut station = first;
@@ -43,24 +50,13 @@ pub(crate) fn generate(d: &MapDocument, edges: &[Edge], b: &mut Builder) -> Resu
             let at: Vertex = std::array::from_fn(|i| {
                 edge.a[i] + libm::round((edge.b[i] - edge.a[i]) as f64 * t) as i64
             });
-            if posts.insert((at, bridge)) {
+            if posts.insert(at) {
                 let endpoint = |offset: f64| {
                     std::array::from_fn(|i| {
                         at[i] + libm::round((edge.b[i] - edge.a[i]) as f64 * offset / len) as i64
                     })
                 };
-                piece(
-                    d,
-                    b,
-                    edge,
-                    endpoint(-4.0),
-                    endpoint(4.0),
-                    if bridge { 20 } else { 0 },
-                    80,
-                    4,
-                    12,
-                    "metal",
-                )?;
+                emit(endpoint(-4.0), endpoint(4.0), PARAPET_CM, RAIL_BOTTOM_CM, 4, 12, "metal")?;
             }
             station += 200.0;
         }
@@ -79,6 +75,8 @@ fn piece(
     inside: i64,
     outside: i64,
     material: &str,
+    prepared: Option<&crate::placement::PreparedPlacements>,
+    work: &mut usize,
 ) -> Result<()> {
     let len = length(a, c);
     if len < 1.0 {
@@ -155,7 +153,9 @@ fn piece(
             }
         }
     }
-    for p in &d.placements {
+    // Query the whole unclipped solid, including any extension into a neighbour.
+    // The same exact yaw-aware SAT is authoritative in both generation paths.
+    let check = |p: &Placement| -> Result<()> {
         let custom = d.assets.iter().find(|a| a.id == p.asset_id);
         let proxies = crate::placement::local_proxies(d, p).into_iter().filter(|proxy| {
             // Reject distant boxes before allocating their rotated vertices.
@@ -185,6 +185,12 @@ fn piece(
                 ));
             }
         }
+        Ok(())
+    };
+    if let Some(index) = prepared {
+        for p in index.authored_in(d, &area, work)? { check(p)?; }
+    } else {
+        for p in &d.placements { check(p)?; }
     }
     b.convex_shape(shape, &format!("{}:safety:{material}", edge.road.id))
 }

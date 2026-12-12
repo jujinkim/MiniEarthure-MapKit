@@ -282,10 +282,15 @@ pub(crate) fn estimate_validated(
             && crate::road_plan::hit(&[edge.a, edge.b], &area, crate::road_safety::OUTSET_CM) {
             let posts=crate::road_safety::post_range(edge,&area).map_or(0,|(a,b)|
                 if a>b {0} else {libm::floor((b-a)/200.0) as u64+1});
-            let n = 3 + posts;
+            let n = crate::road_safety::SPANS + posts;
             cost.asset_convexes = cost.asset_convexes.saturating_add(n);
             cost.occupied_solids = cost.occupied_solids.saturating_add(n);
-            add(n.saturating_mul(60), edge.road.id.len() + 13);
+            // The 20 cm parapet encloses the rounded rail and post offsets
+            // (12 cm normal + 4 cm tangent). Only crossing pieces can fan
+            // into five triangles per face when clipped to a cell.
+            let envelope = bounds([edge.a, edge.b].map(|p| [p[0], p[2]]).into_iter(),
+                crate::road_safety::OUTSET_CM);
+            add(n * 12 * clip_factor(&envelope, &area), edge.road.id.len() + 13);
         }
     }
     for building in &d.buildings {

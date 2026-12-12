@@ -873,9 +873,7 @@ fn ground_tile_part(
     Ok(())
 }
 
-/// `paint` is [`paint_index`] of `d` when prepared; otherwise it is built here.
-/// `junctions` holds the junction plans of `d` when prepared.
-#[allow(clippy::too_many_arguments)]
+/// Prepared generation shares paint, junction, basin and placement indexes.
 pub(crate) fn generate(
     d: &MapDocument,
     bounds: &Bounds,
@@ -883,10 +881,11 @@ pub(crate) fn generate(
     spacing: i64,
     side: usize,
     b: &mut Builder,
-    paint: Option<&crate::bounds_index::BoundsIndex>,
-    junctions: Option<&crate::road_plan::SharedJunctions>,
-    basins: Option<&crate::water::Basins>,
+    prepared: Option<&crate::placement::PreparedPlacements>,
 ) -> Result<()> {
+    let basins = prepared.map(|p| p.basins(d)).transpose()?;
+    let paint = prepared.map(|p| p.paint(d));
+    let junctions = prepared.map(|p| &p.junctions);
     let (patches, walls) = crate::road_plan::surface_plan(d, bounds, junctions)?;
     let owned_basins;
     let basins = match basins { Some(b) => b, None => { owned_basins = crate::water::Basins::new(d)?; &owned_basins } };
@@ -953,7 +952,7 @@ pub(crate) fn generate(
             )?;
         }
     }
-    crate::road_safety::generate(d, &walls, b)?;
+    crate::road_safety::generate(d, &walls, b, prepared)?;
     for wall in walls.into_iter().filter(|w| matches!(w.road.kind, RoadKind::Tunnel | RoadKind::Underpass)) {
         if !hit(&[wall.a, wall.b], bounds, 0) {
             continue;

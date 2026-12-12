@@ -47,6 +47,18 @@ fn dense_undesigned_paint_is_compacted() {
 }
 
 #[test]
+fn dense_borders_do_not_erase_lane_markings() {
+    let mut r = wiggle("ramp", 5000);
+    r.points.truncate(121);
+    r.widths_cm.truncate(120);
+    r.surfaces.truncate(120);
+    let d = document(vec![r]);
+    let paint = d.road_paint(&d.bounds).unwrap();
+    assert!((60..=RoadPaint::SEGMENTS).contains(&paint.paths["ramp"].len()));
+    assert!(paint.edges.get("ramp").is_none_or(|edges| edges.len() <= RoadPaint::SEGMENTS));
+}
+
+#[test]
 fn overflowing_road_loses_only_its_own_paint() {
     let d = document(vec![wiggle("wiggle", 5000), straight("plain", 15000)]);
     let paint = d.road_paint(&d.bounds).unwrap();

@@ -13,7 +13,7 @@ fn note_overflow(count: usize, joined: bool) {
         message: if joined {
             "Joined road paint over the 128-segment shader cap falls back to each road's own path"
         } else {
-            "Road paint over the 128-segment shader cap is omitted in this cell"
+            "Road paint exceeding the 128-segment shader cap loses its border or path in this cell"
         }.into(),
         runtime_rejects: false,
     });
@@ -98,7 +98,16 @@ pub fn decorate(
         walk.note();
         walk.publish(presentation);
     }
+    // One material key per object and surface, not one format and Godot
+    // dictionary lookup per triangle on the same road.
+    let mut material_keys = BTreeMap::new();
     for (id, _p, spawn, surface) in faces {
+        let identity = (id, spawn, surface);
+        if let Some(key) = material_keys.get(&identity) {
+            keys.push(key);
+            continue;
+        }
+        let id = &identity.0;
         let mut key = if id.ends_with(":safety:metal") {
             "safety:metal".into()
         } else {
@@ -194,7 +203,9 @@ pub fn decorate(
                 styles.set(key.as_str(),&style);
             }
         }
-        keys.push(&GString::from(key.as_str()));
+        let key = GString::from(key.as_str());
+        keys.push(&key);
+        material_keys.insert(identity, key);
     }
     presentation.set("road_materials", &keys);
     presentation.set("road_styles", &styles);
