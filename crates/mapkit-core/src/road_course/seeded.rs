@@ -33,8 +33,16 @@ pub struct SeededRace {
 
 /// Each try starts mid-road on a seeded road in a seeded direction. A route within
 /// the length tolerance wins; otherwise the first applicable one; otherwise the
-/// last try's diagnostics are returned. Extras are proposed for the chosen start only.
+/// first blocked diagnostics are returned. Resolve surfaces and extras only for the chosen start.
 pub fn seed(d: &MapDocument, request: &SeedRequest) -> Result<SeededRace> {
+    crate::profile::runtime(|| seed_prepared(&PreparedMap::new(d.clone())?, request, &mut missing_grid))
+}
+
+pub fn seed_prepared(d: &PreparedMap, request: &SeedRequest, grids: &mut GridSource<'_>) -> Result<SeededRace> {
+    crate::profile::runtime(|| choose(d, request, grids))
+}
+
+fn choose(d: &PreparedMap, request: &SeedRequest, grids: &mut GridSource<'_>) -> Result<SeededRace> {
     let environment = crate::assembled_track::track_seed_defaults(request.seed)
         .map_err(|e| error("E_ROAD_COURSE_REQUEST", e.message))?;
     let mut roads: Vec<(String, &Road)> = d.roads.iter()
@@ -43,8 +51,8 @@ pub fn seed(d: &MapDocument, request: &SeedRequest) -> Result<SeededRace> {
     roads.sort_by(|a, b| a.0.cmp(&b.0));
     let base = Request { start_cm: [0, 0], heading: [0, 0], mode: request.mode.clone(), duration_seconds: request.duration_seconds,
         min_width_cm: request.min_width_cm, gimmicks: 0, seed: request.seed, shortcuts: 0 };
-    let mut fallback: Option<(Request, Suggestion)> = None;
-    let mut chosen: Option<Request> = None;
+    let mut fallback: Option<(Request, &str, Suggestion)> = None;
+    let mut chosen: Option<(Request, &str)> = None;
     for (hash, road) in roads.iter().take(START_TRIES) {
         cancellation::checkpoint()?;
         let (middle, direction) = midpoint(&road.points);
@@ -53,20 +61,20 @@ pub fn seed(d: &MapDocument, request: &SeedRequest) -> Result<SeededRace> {
         attempt.start_cm = [middle[0], middle[2]];
         attempt.heading = [libm::round(direction[0] * sign * 1000.0) as i64, libm::round(direction[1] * sign * 1000.0) as i64];
         if !d.bounds.contains(attempt.start_cm) { continue; }
-        let result = suggest(d, &attempt)?;
-        if !result.applicable { if fallback.is_none() { fallback = Some((attempt, result)); } continue; }
-        if !result.diagnostics.iter().any(|x| x.code == "W_ROAD_COURSE_LENGTH") { chosen = Some(attempt); break; }
-        if fallback.as_ref().is_none_or(|f| !f.1.applicable) { fallback = Some((attempt, result)); }
+        let result = propose(d, &attempt, Some(&road.id), None)?;
+        if !result.applicable { if fallback.is_none() { fallback = Some((attempt, &road.id, result)); } continue; }
+        if !result.diagnostics.iter().any(|x| x.code == "W_ROAD_COURSE_LENGTH") { chosen = Some((attempt, &road.id)); break; }
+        if fallback.as_ref().is_none_or(|f| !f.2.applicable) { fallback = Some((attempt, &road.id, result)); }
     }
-    let (mut resolved, empty) = match (chosen, fallback) {
-        (Some(r), _) => (r, None),
-        (None, Some((r, s))) if s.applicable => (r, None),
-        (None, Some((r, s))) => (r, Some(s)),
+    let (mut resolved, road, empty) = match (chosen, fallback) {
+        (Some((r, id)), _) => (r, id, None),
+        (None, Some((r, id, s))) if s.applicable => (r, id, None),
+        (None, Some((r, id, s))) => (r, id, Some(s)),
         (None, None) => return Err(error("E_ROAD_COURSE_START", "the map has no drivable road to start a race")),
     };
     resolved.gimmicks = request.gimmicks;
     resolved.shortcuts = request.shortcuts;
-    let suggestion = match empty { Some(s) => s, None => suggest(d, &resolved)? };
+    let suggestion = match empty { Some(s) => s, None => propose(d, &resolved, Some(road), Some(grids))? };
     Ok(SeededRace { seed: request.seed, start_cm: resolved.start_cm, heading: resolved.heading, suggestion,
         time_minutes: environment["time_minutes"].as_u64().unwrap() as u16, weather: environment["weather"].as_str().unwrap().into() })
 }

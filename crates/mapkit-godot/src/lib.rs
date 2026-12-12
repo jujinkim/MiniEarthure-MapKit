@@ -231,7 +231,7 @@ impl MapKitBridge {
             let package = self.package.as_ref().ok_or_else(|| mapkit_core::error("E_STATE", "open package first"))?;
             let request = serde_json::from_value(engine_value(&request.to_string())?)
                 .map_err(|e| mapkit_core::error("E_ROAD_COURSE_REQUEST", e.to_string()))?;
-            Ok(serde_json::to_value(mapkit_core::road_course::seed(&package.document, &request)?).unwrap())
+            Ok(serde_json::to_value(package.seed_road_course(&request)?).unwrap())
         })()))
     }
     #[func]
@@ -1103,24 +1103,14 @@ impl MapKitBridge {
             let cell = p.document.cell_at(point).ok_or_else(||mapkit_core::error("E_SPAWN","outside map"))?;
             let chunk = p.generate(cell, 500_000)?;
             let sample = chunk.surface_probe(&SpawnRequest { position_cm: point, surface_id: surface.to_string() })?;
-            // Owner cells emit whole pieces; a neighbour's may protrude by half
-            // a thickness (at most 52 cm with rounding), so near a seam also
-            // read the adjacent owners.
-            let above = [sample.position_cm[0], sample.position_cm[1] + 1, sample.position_cm[2]];
-            let hit = |chunk: &mapkit_core::GeneratedChunk| chunk.asset_convexes.iter().any(|c|
-                p.document.barriers.binary_search_by(|b| b.id.cmp(&c.object_id)).is_ok() && c.shape.contains(above));
-            let blocked_by_barrier = !p.document.barriers.is_empty() && (hit(&chunk) || {
-                let mut owners = std::collections::BTreeSet::new();
-                for dx in [-52, 0, 52] { for dy in [-52, 0, 52] {
-                    if let Some(owner) = p.document.cell_at([point[0] + dx, point[1] + dy]) { owners.insert(owner); }
-                }}
-                owners.remove(&cell);
-                let mut blocked = false;
-                for owner in owners {
-                    if hit(&p.generate(owner, 500_000)?) { blocked = true; break; }
-                }
-                blocked
-            });
+            let hit = |chunk: &mapkit_core::GeneratedChunk|
+                mapkit_core::barrier::blocks_surface(&p.document, chunk, sample.position_cm);
+            let mut blocked_by_barrier = hit(&chunk);
+            drop(chunk);
+            for owner in mapkit_core::barrier::adjacent_owners(&p.document, cell, point) {
+                if blocked_by_barrier { break; }
+                blocked_by_barrier = hit(&p.generate(owner, 500_000)?);
+            }
             let is_road = p.document.roads.iter().any(|r| r.id == sample.surface_id);
             let blocked_by_building = p.document.buildings.iter().flat_map(|b| b.solids()).any(|b|
                 b.contains(point) && sample.position_cm[1] >= b.base_cm

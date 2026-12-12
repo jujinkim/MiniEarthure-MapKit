@@ -101,6 +101,34 @@ impl MapKitWorkingSnapshot {
             Ok(serde_json::json!({}))
         }))
     }
+    /// Resolve an authoring proposal against this exact snapshot (including
+    /// imported resources and unsaved heights). Never materialize or write it.
+    #[func]
+    fn suggest_road_course(&mut self, request: GString, road_id: GString) -> GString {
+        response_warned(authoring(|| {
+            let request = serde_json::from_value(super::engine_value(&request.to_string())?)
+                .map_err(|e| error("E_ROAD_COURSE_REQUEST", e.to_string()))?;
+            let id = road_id.to_string();
+            let snapshot = self.state()?;
+            let prepared = profile::runtime(|| PreparedMap::new(snapshot.composed_document()))?;
+            let result = road_course::suggest_prepared(&prepared, &request,
+                (!id.is_empty()).then_some(id.as_str()), &mut |cell| snapshot.grid(cell))?;
+            snapshot.resources.verify()?;
+            Ok(serde_json::to_value(result).unwrap())
+        }))
+    }
+    #[func]
+    fn seed_road_course(&mut self, request: GString) -> GString {
+        response_warned(authoring(|| {
+            let request = serde_json::from_value(super::engine_value(&request.to_string())?)
+                .map_err(|e| error("E_ROAD_COURSE_REQUEST", e.to_string()))?;
+            let snapshot = self.state()?;
+            let prepared = profile::runtime(|| PreparedMap::new(snapshot.composed_document()))?;
+            let result = road_course::seed_prepared(&prepared, &request, &mut |cell| snapshot.grid(cell))?;
+            snapshot.resources.verify()?;
+            Ok(serde_json::to_value(result).unwrap())
+        }))
+    }
     #[func]
     fn set_document(&mut self, text: GString, root: GString) -> GString {
         self.retarget_document(text, root, false)

@@ -438,3 +438,19 @@ fn bases_stay_below_creased_terrain() {
     }
     assert!(checked > 1000);
 }
+
+#[test]
+fn barrier_probe_checks_the_neighbour_owning_a_seam_piece() {
+    let mut d = minimal();
+    let seam = 51_200;
+    let point = [seam + 2, 1_300];
+    let owner = Cell { x: 0, y: 0 };
+    let cell = d.cell_at(point).unwrap();
+    assert_ne!(owner, cell);
+    d.barriers.push(barrier("seam", BarrierKind::Wall, vec![[seam - 4, 1000], [seam - 4, 2000]]));
+    assert_eq!(barrier::adjacent_owners(&d, cell, point).into_iter().collect::<Vec<_>>(), vec![owner]);
+    assert!(barrier::adjacent_owners(&d, cell, [seam + 60, 1_300]).is_empty());
+    let piece = generate_cell(&d, owner, None).chunk;
+    assert!(barrier::blocks_surface(&d, &piece, [point[0], 0, point[1]]));
+    assert!(!barrier::blocks_surface(&d, &piece, [point[0], 300, point[1]]));
+}

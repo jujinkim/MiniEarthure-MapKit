@@ -266,3 +266,60 @@ fn seeded_races_pick_start_direction_extras_and_environment_from_one_seed() {
     empty.roads.clear();
     assert_eq!(seed(&empty, &request(7)).unwrap_err().code, "E_ROAD_COURSE_START");
 }
+
+#[test]
+fn generated_terrain_precedes_gate_overlap_and_missing_tiles_fail_closed() {
+    use mapkit_core::{road_course::suggest_prepared, Cell, HeightGrid, Heightmap, PreparedMap};
+    let mut map = grid(3);
+    map.cell_size_cm = 20_000;
+    for x in 0..2 {
+        for y in 0..2 {
+            map.heightmaps.push(Heightmap {
+                cell: Cell { x, y }, spacing_cm: 200, path: format!("tile-{x}-{y}.png"),
+                offset_cm: 70_000, step_cm: 1, source_accuracy_cm: None,
+            });
+        }
+    }
+    let req = request(Mode::Sprint, 20);
+    assert_eq!(suggest(&map, &req).unwrap_err().code, "E_HEIGHTMAP");
+    let prepared = PreparedMap::new(map).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    let proposal = suggest_prepared(&prepared, &req, None, &mut |cell| {
+        assert!(seen.insert(cell), "generate at most once per gate cell");
+        Ok(std::sync::Arc::new(HeightGrid {
+            side: 101,
+            heights_cm: (0..101 * 101).map(|i| 70_000 + i % 101 + 100 * i64::from(cell.x)).collect(),
+        }))
+    }).unwrap();
+    assert!(proposal.applicable, "{:?}", proposal.diagnostics);
+    assert!(seen.len() > 1);
+    for gate in proposal.gates {
+        let [x, height, _] = gate.position_cm;
+        assert!((height - 70_000 - (x + 8_000) / 200).abs() <= 1, "{gate:?}");
+    }
+    let job = mapkit_core::cancellation::CancellationToken::default();
+    let cancelled = job.run(|| suggest_prepared(&prepared, &req, None, &mut |_| {
+        job.cancel();
+        Ok(std::sync::Arc::new(HeightGrid { side: 101, heights_cm: vec![0; 101 * 101] }))
+    }));
+    assert_eq!(cancelled.unwrap_err().code, "E_CANCELLED");
+}
+
+#[test]
+fn picked_road_is_preserved_at_grade_separations() {
+    use mapkit_core::{road_course::suggest_prepared, PreparedMap};
+    let d: MapDocument = serde_json::from_str(include_str!("../../../examples/roads/document.json")).unwrap();
+    let prepared = PreparedMap::new(d).unwrap();
+    for (id, point, height) in [
+        ("ground-west", [2500, 1000], 0), ("bridge", [2500, 1000], 600),
+        ("tunnel", [5000, 8000], -600), ("underpass", [5000, 5000], -500),
+    ] {
+        let mut r = request(Mode::Sprint, 20);
+        r.start_cm = point;
+        r.heading = [0, 0];
+        let result = suggest_prepared(&prepared, &r, Some(id), &mut |_| unreachable!()).unwrap();
+        assert!(result.applicable, "{id}: {:?}", result.diagnostics);
+        assert_eq!(result.gates[0].surface_id, id);
+        assert_eq!(result.gates[0].position_cm, [point[0], height, point[1]]);
+    }
+}

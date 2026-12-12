@@ -152,7 +152,8 @@ Additional current v1 authoring/runtime input diagnostics:
 | `E_ROAD_COURSE_ROUTE` | No road route or loop fits the request within the search budget. |
 | `E_ROAD_COURSE_CHECKPOINT_LIMIT` | Road route needs more than 64 required checkpoints. |
 | `E_ROAD_COURSE_CHECKPOINT_COUNT` | Road route has fewer than two non-overlapping checkpoints. |
-| `E_ROAD_COURSE_BOUNDS` | A proposed road checkpoint lies outside the map bounds. |
+| `E_ROAD_COURSE_BOUNDS` | A proposed road checkpoint lies outside the play area. |
+| `E_ROAD_COURSE_SURFACE` | The selected generated road is absent or obstructed at a gate. |
 | `E_ROAD_COURSE_STALE` | A proposed shortcut's split road changed after the proposal. |
 | `E_COURSE_JSON` | Malformed course JSON. |
 | `E_COURSE_VERSION` | Unsupported course format. |

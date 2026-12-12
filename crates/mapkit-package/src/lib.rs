@@ -823,6 +823,14 @@ impl Package {
         Ok(assets::instance_cost(&a.path, &self.files[&a.path]))
     }
 
+    /// Resolve course gates from this immutable package, including its decoded DEM.
+    pub fn seed_road_course(&self, request: &road_course::SeedRequest) -> Result<road_course::SeededRace> {
+        road_course::seed_prepared(&self.document, request, &mut |cell| {
+            self.generation_heightgrid(cell)?.map(std::sync::Arc::new)
+                .ok_or_else(|| error("E_HEIGHTMAP", "Missing road course height tile"))
+        })
+    }
+
     fn generation_heightgrid(&self, cell: Cell) -> Result<Option<HeightGrid>> {
         self.document
             .heightmap(cell)

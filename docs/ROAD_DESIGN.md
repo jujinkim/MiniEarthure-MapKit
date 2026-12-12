@@ -71,9 +71,20 @@ over the authored road graph without changing the document.
   bounded (200,000 expansions, 512 roads): straightest arms first; circuits head
   home after 40% of the target and accept 40–160% of it, stopping within 10%.
   Sprints finish inside the last road at the target length.
-- Gates sit on the road centreline height with radius half width + 30 cm
-  (≥ 100 cm): start, sprint finish, every junction turning ≥ 30°, then even fill
-  at max(50 m, length/48). Earlier gates win overlaps; more than 64 gates blocks.
+- Gates use radius half width + 30 cm (≥ 100 cm), with start, sprint finish,
+  turns ≥ 30° and even fill at max(50 m, length/48). Selected roads stay in
+  the play area. MapKit generates one gate cell at a time on the final
+  composition, after applying proposed splits and alignments. Each gate uses
+  the selected road's drivable triangle, including fitted terrain and decks.
+  Only the split halves or an incident arm at the same graph node can share
+  the hit. An unavailable or obstructed surface blocks the proposal.
+  Overlap and the 64-gate limit apply in 3D after resolution.
+- Documents with heightmaps require a grid provider. Use
+  `MapKitWorkingSnapshot.suggest_road_course(request_json, picked_road_id)`
+  or `seed_road_course(request_json)` for live edits, and
+  `MapKitBridge.seed_package_road_course(request_json)` for an open package.
+  An empty picked ID requests nearest-road selection. These queries leave
+  authored checkpoints and proof untouched.
 - Result: `mode`, `start_direction`, `gates`, ordered `roads`, `length_cm`,
   `target_cm`, `attachments`, `road_designs`, `shortcuts`, `diagnostics` (`code`,
   `message`, `blocking`, nullable `road`/`position_cm`) and `applicable`. Consumers seal gates as an ordinary v1

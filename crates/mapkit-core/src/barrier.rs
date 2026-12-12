@@ -24,6 +24,31 @@ pub const MAX_PIECE_CM: f64 = 800.0;
 pub const DECK_CM: i64 = 100;
 pub const HEADROOM_CM: i64 = 250;
 
+/// Whole barrier pieces are stored by centreline owner. Account for half
+/// the maximum thickness and two centimetres of integer rounding at seams.
+pub fn adjacent_owners(d: &MapDocument, cell: Cell, point: Point) -> std::collections::BTreeSet<Cell> {
+    let mut owners = std::collections::BTreeSet::new();
+    if !d.barriers.is_empty() {
+        let reach = i64::from(*THICKNESS_CM.end()) / 2 + 2;
+        for dx in [-reach, 0, reach] {
+            for dy in [-reach, 0, reach] {
+                if let Some(owner) = d.cell_at([point[0] + dx, point[1] + dy]) {
+                    owners.insert(owner);
+                }
+            }
+        }
+        owners.remove(&cell);
+    }
+    owners
+}
+
+/// Test the same centimetre above a generated support point in every owner.
+pub fn blocks_surface(d: &MapDocument, chunk: &GeneratedChunk, [x, y, z]: Vertex) -> bool {
+    !d.barriers.is_empty() && chunk.asset_convexes.iter().any(|c|
+        d.barriers.binary_search_by(|b| b.id.cmp(&c.object_id)).is_ok()
+            && c.shape.contains([x, y + 1, z]))
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BarrierKind {

@@ -2,12 +2,14 @@
 //! changed; consumers seal the returned gates as an ordinary v1 course.
 use crate::course::{Checkpoint, CheckpointShape, Mode, PlacementMode};
 use crate::assembled_track::{authoring::PanelAlignment, surface::{self, Attachment, Reference}};
+mod gate_surface;
 mod seeded;
 mod shortcut;
-pub use seeded::{seed, SeedRequest, SeededRace};
+pub use seeded::{seed, seed_prepared, SeedRequest, SeededRace};
 pub use shortcut::{Form as ShortcutForm, Shortcut, MAX_SHORTCUTS};
 use crate::road_design::Design;
-use crate::{cancellation, error, MapDocument, Point, Result, Road, Vertex};
+use crate::{cancellation, error, Cell, HeightGrid, MapDocument, Point, PreparedMap, Result, Road, Vertex};
+use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -206,6 +208,23 @@ impl Search<'_> {
 /// Bounded, deterministic route search: straightest arms first, circuits bend home
 /// after 40% of the target. Overlapping and over-budget gates are reported, not hidden.
 pub fn suggest(d: &MapDocument, request: &Request) -> Result<Suggestion> {
+    crate::profile::runtime(|| suggest_prepared(&PreparedMap::new(d.clone())?, request, None, &mut missing_grid))
+}
+
+/// Only a heightmap tile needs a provider. Never infer its surface from raw road heights.
+fn missing_grid(_: Cell) -> Result<Arc<HeightGrid>> {
+    Err(error("E_HEIGHTMAP", "Road course requires the map's height samples"))
+}
+type GridSource<'a> = dyn FnMut(Cell) -> Result<Arc<HeightGrid>> + 'a;
+
+/// A 3D picker can restrict the first projection to the road it actually hit.
+pub fn suggest_prepared(d: &PreparedMap, request: &Request, start_road: Option<&str>, grids: &mut GridSource<'_>) -> Result<Suggestion> {
+    crate::profile::runtime(|| propose(d, request, start_road, Some(grids)))
+}
+
+/// Seed search ranks graph candidates without constructing cells. Only a resolved
+/// result with a grid provider may leave this module as an applicable proposal.
+fn propose(d: &PreparedMap, request: &Request, selected: Option<&str>, grids: Option<&mut GridSource<'_>>) -> Result<Suggestion> {
     if !(MIN_SECONDS..=MAX_SECONDS).contains(&request.duration_seconds)
         || request.heading.iter().any(|v| v.unsigned_abs() > 1_000_000_000)
         || request.gimmicks > MAX_GIMMICKS || request.shortcuts > MAX_SHORTCUTS || request.seed > 9_007_199_254_740_991
@@ -221,6 +240,7 @@ pub fn suggest(d: &MapDocument, request: &Request) -> Result<Suggestion> {
         let r = &d.roads[i];
         r.points.len() >= 2 && r.from != r.to && positions.contains_key(r.from.as_str()) && positions.contains_key(r.to.as_str())
             && r.widths_cm.iter().all(|&w| w >= request.min_width_cm)
+            && (d.play_area.is_empty() || r.points.iter().all(|p| crate::in_play_area(d, [p[0],p[2]])))
     }).collect();
     let mut arms: BTreeMap<&str, Vec<(usize, bool)>> = BTreeMap::new();
     for &i in &usable {
@@ -232,6 +252,7 @@ pub fn suggest(d: &MapDocument, request: &Request) -> Result<Suggestion> {
     for &i in &usable {
         cancellation::checkpoint()?;
         let r = &d.roads[i];
+        if selected.is_some_and(|id| id != r.id) { continue; }
         for (s, w) in r.points.windows(2).enumerate() {
             let [dx, dz] = h(w[0], w[1]);
             let n = dx * dx + dz * dz;
@@ -330,6 +351,35 @@ pub fn suggest(d: &MapDocument, request: &Request) -> Result<Suggestion> {
         }
     }
     keyed.extend(fill);
+    let proposed = if request.shortcuts > 0 { Some(shortcut::propose(d, request, &best, &starts, start_road)?) } else { None };
+    if let Some(p) = &proposed {
+        // Racers taking a shortcut never reach the corner it bypasses.
+        keyed.retain(|(at, _, _)| !p.bypassed.iter().any(|(lo, hi)| at > lo && at < hi));
+        if p.shortcuts.len() < usize::from(request.shortcuts) {
+            out.issue("W_ROAD_COURSE_SHORTCUTS", format!("Placed {} of {} requested shortcuts", p.shortcuts.len(), request.shortcuts), false, None, None);
+        }
+        out.shortcuts = p.shortcuts.clone();
+    }
+    let direction = exit(&best.legs[0].points);
+    let norm = direction[0].hypot(direction[1]);
+    if norm > 0.0 { out.start_direction = [libm::round(direction[0] / norm * 1e6) as i64, libm::round(direction[1] / norm * 1e6) as i64]; }
+    out.roads = best.legs.iter().map(|l| d.roads[l.road].id.clone()).collect();
+    out.length_cm = total.round() as u64;
+    let Some(grids) = grids else {
+        out.applicable = keyed.len() >= 2;
+        if !out.applicable {
+            out.issue("E_ROAD_COURSE_CHECKPOINT_COUNT", "Route needs at least two checkpoints", true, Some(&r.id), Some(start));
+        }
+        return Ok(out);
+    };
+    if request.gimmicks > 0 && !out.diagnostics.iter().any(|d| d.blocking) {
+        let turning: Vec<f64> = turns.iter().map(|t| t.0).collect();
+        let (host, skip) = proposed.as_ref().map_or((&**d, BTreeSet::new()), |p| (&p.document, p.split.clone()));
+        gimmicks(host, d, &skip, request, &best, &starts, &turning, total, &mut out)?;
+    }
+    if !gate_surface::resolve(d, &mut out, &mut keyed, grids)? {
+        return Ok(out);
+    }
     let mut accepted: Vec<(f64, Checkpoint)> = Vec::new();
     for (distance, cp, required) in keyed {
         cancellation::checkpoint()?;
@@ -344,31 +394,12 @@ pub fn suggest(d: &MapDocument, request: &Request) -> Result<Suggestion> {
         accepted.push((distance, cp));
     }
     accepted.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let proposed = if request.shortcuts > 0 { Some(shortcut::propose(d, request, &best, &starts, start_road)?) } else { None };
-    if let Some(p) = &proposed {
-        // Racers taking a shortcut never reach the corner it bypasses.
-        accepted.retain(|(at, _)| !p.bypassed.iter().any(|(lo, hi)| at > lo && at < hi));
-        if p.shortcuts.len() < usize::from(request.shortcuts) {
-            out.issue("W_ROAD_COURSE_SHORTCUTS", format!("Placed {} of {} requested shortcuts", p.shortcuts.len(), request.shortcuts), false, None, None);
-        }
-        out.shortcuts = p.shortcuts.clone();
-    }
     out.gates = accepted.into_iter().map(|(_, cp)| cp).collect();
-    let direction = exit(&best.legs[0].points);
-    let norm = direction[0].hypot(direction[1]);
-    if norm > 0.0 { out.start_direction = [libm::round(direction[0] / norm * 1e6) as i64, libm::round(direction[1] / norm * 1e6) as i64]; }
-    out.roads = best.legs.iter().map(|l| d.roads[l.road].id.clone()).collect();
-    out.length_cm = total.round() as u64;
     if out.gates.len() < 2 {
         out.issue("E_ROAD_COURSE_CHECKPOINT_COUNT", "Route needs at least two non-overlapping checkpoints", true, Some(&r.id), Some(start));
     }
     if out.gates.iter().any(|g| !d.bounds.contains([g.position_cm[0], g.position_cm[2]])) {
         out.issue("E_ROAD_COURSE_BOUNDS", "A checkpoint lies outside the map bounds", true, None, None);
-    }
-    if request.gimmicks > 0 && !out.diagnostics.iter().any(|d| d.blocking) {
-        let turning: Vec<f64> = turns.iter().map(|t| t.0).collect();
-        let (host, skip) = proposed.as_ref().map_or((d, BTreeSet::new()), |p| (&p.document, p.split.clone()));
-        gimmicks(host, d, &skip, request, &best, &starts, &turning, total, &mut out)?;
     }
     out.applicable = !out.diagnostics.iter().any(|d| d.blocking);
     Ok(out)
