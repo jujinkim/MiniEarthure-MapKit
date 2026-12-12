@@ -126,6 +126,15 @@ This page lists the domain invariants and links each feature's owner.
   read allowances. Asset hashes/costs are computed once per source; packed display bytes
   are created lazily on the presentation path only. Headless paths create no
   display bytes or GPU resources.
+- A reserved `MapKitPackedGeometry` exposes `spawn_options` and `surface_probe`
+  for its own cell. Both select generated triangles in source order with the
+  core water and special-track exclusions. Point queries reject more than
+  4,096 overlapping spawnable triangle bounds. The caller checks cell identity,
+  adjacent owners and occupied volumes separately.
+- Given a known surface ID, `MapKitBridge.road_section(x_cm, y_cm, id)` returns
+  the horizontally nearest centreline segment endpoints and its source width in
+  centimetres. A tie selects the narrower segment. A non-road returns null.
+  The result describes the road without asserting support or clearance.
 - `cargo run -p mapkit-cli --example menu_preview -- INPUT.memap OUTPUT.json` writes
   a roads-and-bounds overview tied to the package SHA-256. It grants no spawn
   authority; consumers validate the package and selected surface before entry. The

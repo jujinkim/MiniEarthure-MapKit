@@ -9,6 +9,7 @@ mod presentation;
 mod regional;
 mod roof_fixtures;
 mod road_style;
+mod road_section;
 mod source_preview;
 mod walk_lanes;
 mod work_token;
@@ -1044,6 +1045,24 @@ impl MapKitBridge {
             "max_id_bytes": mapkit_core::MAX_SURFACE_ID_BYTES,
             "reserved_bytes": mapkit_core::SURFACE_OPTIONS_BYTES,
         })))
+    }
+    /// Local source cross-section for an already identified surface. No
+    /// inference across levels, no geometry generation and no clearance proof.
+    #[func]
+    fn road_section(&self, x_cm: i64, y_cm: i64, surface: GString) -> GString {
+        response(self.package.as_ref()
+            .ok_or_else(|| mapkit_core::error("E_STATE", "open package first"))
+            .map(|package| {
+                let id = surface.to_string();
+                let Some(road) = package.document.roads.iter().find(|road| road.id == id) else {
+                    return serde_json::Value::Null;
+                };
+                let Some(i) = road_section::nearest(&road.points, &road.widths_cm, [x_cm, y_cm]) else {
+                    return serde_json::Value::Null;
+                };
+                serde_json::json!({"segment":i, "from_cm":road.points[i],
+                    "to_cm":road.points[i+1], "width_cm":road.widths_cm[i]})
+            }))
     }
     #[func]
     fn spawn_options(&self, x_cm: i64, y_cm: i64) -> GString {

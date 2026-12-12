@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 pub struct MapKitPackedGeometry {
     base: Base<RefCounted>,
     water_bodies: Vec<mapkit_core::water::WaterCell>,
+    gimmicks: Vec<mapkit_core::gimmick::Gimmick>,
     vertices: PackedInt64Array,
     surfaces: PackedByteArray,
     contact_classes: PackedByteArray,
@@ -38,61 +39,72 @@ pub struct MapKitPackedGeometry {
 }
 #[godot_api]
 impl MapKitPackedGeometry {
-    /// Read-only query over this already reserved immutable generated geometry.
-    /// Uses the exact core surface selector; callers own cache lifetime/budget.
+    /// Same selection and exclusion rules as the generated chunk. Callers own
+    /// the cell identity and reservation. This view has no adjacent solid data.
+    #[func]
+    fn spawn_options(&self, x_cm: i64, y_cm: i64) -> GString {
+        let point = [x_cm, y_cm];
+        super::response((|| {
+            let options = self.selection_chunk(point, None)?.spawn_options(point)?;
+            Ok(serde_json::json!({"surfaces": options}))
+        })())
+    }
+
     #[func]
     fn surface_probe(&self, x_cm: i64, y_cm: i64, surface: GString) -> GString {
         let request = mapkit_core::SpawnRequest {
             position_cm: [x_cm, y_cm],
             surface_id: surface.to_string(),
         };
-        let id = self.ids.as_slice().iter().position(|id| id == &surface);
         super::response((|| {
-            let id = id.ok_or_else(|| {
-                mapkit_core::error("E_SPAWN", "requested surface not in generated cell")
-            })?;
-            for (i, object) in self.indices.as_slice().iter().enumerate() {
-                if *object != id as i32 || self.spawnable[i] == 0 {
-                    continue;
-                }
-                let v = &self.vertices.as_slice()[i * 9..i * 9 + 9];
-                let vertices = [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]];
-                if (0..2).any(|axis| {
-                    let p = request.position_cm[axis];
-                    p < vertices.iter().map(|v| v[axis * 2]).min().unwrap()
-                        || p > vertices.iter().map(|v| v[axis * 2]).max().unwrap()
-                }) {
-                    continue;
-                }
-                // Material does not participate in core surface selection/normal.
-                let chunk = GeneratedChunk {
-                    water_bodies: self.water_bodies.clone(),
-                    grind_lines: vec![], gimmicks: vec![],
-                    format_version: 1,
-                    cell: mapkit_core::Cell { x: 0, y: 0 },
-                    triangles: vec![mapkit_core::Triangle {
-                        contact_class: 0, snow_retention_percent: 100,
-                        vertices,
-                        surface: Surface::Asphalt,
-                        object_id: request.surface_id.clone(),
-                        spawnable: true,
-                    }],
-                    objects: vec![],
-                    building_prisms: vec![],
-                    asset_convexes: vec![],
-                };
-                if let Ok(sample) = chunk.surface_probe(&request) {
-                    return Ok(
-                        serde_json::json!({"position_cm":sample.position_cm,"normal_q":sample.normal_q,
-                        "surface_id":sample.surface_id}),
-                    );
-                }
-            }
-            Err(mapkit_core::error(
-                "E_SPAWN",
-                "requested surface not drivable at this position",
-            ))
+            let id = self.ids.as_slice().iter().position(|id| id == &surface)
+                .ok_or_else(|| mapkit_core::error("E_SPAWN", "requested surface not in generated cell"))?;
+            let chunk = self.selection_chunk(request.position_cm, Some(id as i32))?;
+            Ok(serde_json::json!(chunk.surface_probe(&request)?))
         })())
+    }
+
+    fn selection_chunk(&self, point: [i64; 2], id: Option<i32>) -> mapkit_core::Result<GeneratedChunk> {
+        let mut triangles = Vec::new();
+        for (i, &object) in self.indices.as_slice().iter().enumerate() {
+            if i % 1024 == 0 {
+                mapkit_core::cancellation::checkpoint()?;
+            }
+            if self.spawnable[i] == 0 || id.is_some_and(|expected| object != expected) {
+                continue;
+            }
+            let v = &self.vertices.as_slice()[i * 9..i * 9 + 9];
+            let vertices = [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]];
+            if (0..2).any(|axis| {
+                vertices.iter().all(|v| v[axis * 2] < point[axis])
+                    || vertices.iter().all(|v| v[axis * 2] > point[axis])
+            }) {
+                continue;
+            }
+            // Bound point-query scratch even for overlaid custom geometry.
+            if triangles.len() == 4096 {
+                return Err(mapkit_core::error("E_SURFACE_LIMIT", "too many local surface candidates"));
+            }
+            triangles.push(mapkit_core::Triangle {
+                contact_class: 0, snow_retention_percent: 100,
+                vertices,
+                // Material does not participate in core selection or normals.
+                surface: Surface::Asphalt,
+                object_id: self.ids.as_slice()[object as usize].to_string(),
+                spawnable: true,
+            });
+        }
+        Ok(GeneratedChunk {
+            water_bodies: self.water_bodies.clone(),
+            gimmicks: self.gimmicks.clone(),
+            grind_lines: vec![],
+            format_version: 1,
+            cell: mapkit_core::Cell { x: 0, y: 0 },
+            triangles,
+            objects: vec![],
+            building_prisms: vec![],
+            asset_convexes: vec![],
+        })
     }
     /// Display-only facade fixtures of this cell (facade_fixtures.rs) for a
     /// floor pitch in scene metres and the cell rect (scene min x, min z, max
@@ -399,8 +411,10 @@ pub(super) fn pack(chunk: GeneratedChunk) -> mapkit_core::Result<VarDictionary> 
         convex_offsets.push(convex_vertices.len() as i32);
         convex_ids.push(&GString::from(c.object_id.as_str()));
     }
+    let gimmicks_json = serde_json::to_string(&chunk.gimmicks.iter().map(|g| g.resolved_json()).collect::<Vec<_>>()).unwrap();
     let geometry = Gd::from_init_fn(|base| MapKitPackedGeometry {
         water_bodies: chunk.water_bodies.clone(),
+        gimmicks: chunk.gimmicks,
         base,
         convex_vertices: PackedInt64Array::from(convex_vertices.as_slice()),
         convex_offsets: PackedInt32Array::from(convex_offsets.as_slice()),
@@ -426,7 +440,7 @@ pub(super) fn pack(chunk: GeneratedChunk) -> mapkit_core::Result<VarDictionary> 
     let data = vdict! {
         "water_bodies_json" => serde_json::to_string(&chunk.water_bodies).unwrap().as_str(),
         "grind_lines_json" => serde_json::to_string(&chunk.grind_lines.iter().map(|g|g.resolved_json()).collect::<Vec<_>>()).unwrap().as_str(),
-        "gimmicks_json" => serde_json::to_string(&chunk.gimmicks.iter().map(|g|g.resolved_json()).collect::<Vec<_>>()).unwrap().as_str(),
+        "gimmicks_json" => gimmicks_json.as_str(),
         "packed_version" => 1i64,
         "format_version" => chunk.format_version as i64,
         "cell" => &vdict! { "x" => chunk.cell.x, "y" => chunk.cell.y },
