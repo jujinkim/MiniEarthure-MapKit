@@ -138,6 +138,15 @@ over the authored road graph without changing the document.
 - Driving-content edits make existing course hashes/proofs stale.
 - Free-roam exports may have no course or only disconnected route drafts; unsafe
   geometry always blocks export.
+- `godot/road_choice.gd` measures an ordered list of named, connected roads in
+  an overview or working document. `trace` returns the oriented horizontal
+  centreline in map centimetres, road offsets, cumulative distance and minimum
+  width. Invalid links and disconnected levels fail closed. `compare` searches
+  locally between two gate roads, starting and ending at the nearer nodes.
+  The two previews are the widest path (shortest on a tie) and the shortest
+  path with a different first road. The search visits up to 1,024 links on
+  graphs of up to 32,768 roads, at most ten roads and 300 m per option. These
+  read-only aids leave surface checks and course certification to their owners.
 - Race-track export also verifies routes, ground start and common checkpoints,
   then binds a course to the current source/assets without inventing player
   completion evidence.
