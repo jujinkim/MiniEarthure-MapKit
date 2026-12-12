@@ -96,8 +96,12 @@ Generated opaque terrain, building and built-in faces use
 `chunk_renderer._generated_material` and `environment_materials.generated_material`
 to create cell-owned bindings sharing context shaders/textures. Absent bitmap, UV
 and lighting overrides use shader defaults. Climate tint and safety-metal metallicity survive.
-Prepared and unbatched meshes use the same factory. Shader includes are expanded
-before assigning the complete source once, with identical final shader code.
+Prepared and unbatched meshes use the same factory. The base surface program
+does not request tangent attributes. Only an enabled normal texture selects
+the context's shared `MAPKIT_TANGENT_NORMAL` program. Direct and deferred
+imports use the same selection rule. Shader includes expand before the first
+assignment of each program. Both shader resources belong to the same context
+lease, and the normal program receives its code only on first use.
 Canopy leaves create independent bindings with leaf colour, roughness 1.0, detail
 and wind. The shared shader retains double-sided rendering; borrowed shaders/textures
 keep the context charged.

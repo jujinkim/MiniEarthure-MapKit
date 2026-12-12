@@ -47,7 +47,33 @@ func compare(actual: ShaderMaterial, expected: ShaderMaterial, label: String) ->
 	for key in ["mapkit_surface","mapkit_vegetation","mapkit_detail","mapkit_opaque","mapkit_water"]:
 		check(actual.get_meta(key,false) == expected.get_meta(key,false),label+" metadata "+key)
 
+func tile_order() -> void:
+	# The first and third triangles have the same object and surface, but
+	# only the first has an overriding road style. A hidden face still counts.
+	var appearance := preload("../regional_appearance.gd")
+	var chunk := {"packed_version":1,
+		"surface_indices":PackedByteArray([0,0,0,1,0,1,1,1]),
+		"object_indices":PackedInt32Array([0,1,0,0,0,2,2,2]),
+		"object_ids":PackedStringArray(["block","hidden","home"]),
+		"building_materials":PackedStringArray(["","","brick"]),
+		"building_usages":PackedStringArray(["","","residential"]),
+		"presentation":{
+			"hidden_proxies":PackedStringArray(["hidden"]),
+			"appearance_styles":{"hidden":"ground/sand"},
+			"road_materials":PackedStringArray(["road:test","","","","road:second"]),
+			"road_styles":{"road:test":{"detail_kind":"earth"},"road:second":{"detail_kind":"stone"}},
+			"regional_keys":PackedStringArray(["ground/ice"])}}
+	var tiles := appearance.required_tiles(chunk)
+	check(tiles == ["earth","sand","asphalt","concrete","stone","brick","facade:brick",
+		"facade:plaster","facade:concrete","facade:stone","facade:metal","ice"],
+		"ordered road overrides, object styles, per-face surfaces, facade relief and regional tiles")
+	check(appearance.required_tiles(chunk, func(): return true).is_empty(), "cancel before tile planning")
+	chunk.presentation.assets = {"sample":{}}
+	for kind: String in preload("../environment_materials.gd").TILE_KINDS:
+		check(kind in appearance.required_tiles(chunk), "asset keeps all required texture layers")
+
 func run() -> void:
+	tile_order()
 	var cache := CACHE.new(func(bytes): return Lease.new(bytes))
 	cache.environment_profile = {"lights":[]}
 	var context: RefCounted = cache.environment_context()
@@ -134,6 +160,11 @@ func compare_pixels(job: Dictionary) -> void:
 	viewport.queue_free()
 	await process_frame
 
+# Keep preparation temporaries out of the coroutine checking last borrowers.
+func prepare_cell(input: Dictionary) -> void:
+	input.render_batches = RENDER.PLAN.prepare_batches(input)
+	input.environment_tiles = RENDER.APPEARANCE.required_tiles(input)
+
 func attachment_paths(cache: RefCounted, keys: Array, presentation: Dictionary) -> void:
 	# Spatially distinct repeats exercise job.materials reuse in both paths.
 	var chunk := {"cell":Vector2i.ZERO,"triangles":[],"objects":[],"scene_vertices":PackedVector3Array(),"scene_normals":PackedVector3Array(),"wall_uv":PackedVector2Array(),"presentation":presentation.duplicate(true)}
@@ -148,7 +179,7 @@ func attachment_paths(cache: RefCounted, keys: Array, presentation: Dictionary) 
 		chunk.wall_uv.append_array(PackedVector2Array([Vector2.ZERO,Vector2.RIGHT,Vector2.UP]))
 	for prepared in [false,true]:
 		var input := chunk.duplicate(true)
-		if prepared: input.render_batches = RENDER.PLAN.prepare_batches(input)
+		if prepared: prepare_cell(input)
 		for level in 3:
 			for partial in [false,true]:
 				QUALITY.current = QUALITY.profile((level+2)%3)

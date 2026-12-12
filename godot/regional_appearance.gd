@@ -88,16 +88,34 @@ static func batches(p: Dictionary, cancelled: Callable = Callable()) -> Array:
 			result.append(batch)
 	return result
 
-static func required_tiles(chunk: Dictionary) -> Array:
+## Preserve first-use order, including hidden faces. A per-triangle road
+## assignment can change even when the object and surface stay the same.
+static func required_tiles(chunk: Dictionary, cancelled := Callable()) -> Array:
 	var kinds := {}
 	var p: Dictionary = chunk.get("presentation",{})
 	var data := preload("./chunk_data.gd")
+	var styles: Dictionary = p.get("appearance_styles",{})
+	var roads: PackedStringArray = p.get("road_materials",PackedStringArray())
+	var packed := chunk.has("packed_version")
+	var indices: PackedInt32Array = chunk.get("object_indices", PackedInt32Array())
+	var surfaces: PackedByteArray = chunk.get("surface_indices", PackedByteArray())
+	var visited := PackedByteArray()
+	if packed: visited.resize(chunk.object_ids.size())
+	var keys := {}
 	for i in data.count(chunk):
-		var key: String = data.material_key(chunk,i)
-		var styles: Dictionary = p.get("appearance_styles",{})
-		key = str(styles.get(data.object_id(chunk,i),key))
-		var roads: PackedStringArray = p.get("road_materials",PackedStringArray())
-		if i < roads.size() and not roads[i].is_empty(): key = roads[i]
+		if i % 512 == 0 and cancelled.is_valid() and cancelled.call(): return []
+		if i < roads.size() and not roads[i].is_empty():
+			keys[roads[i]] = true
+			continue
+		if packed:
+			# v1 has five surfaces. The building material and style are per object.
+			var index := indices[i]
+			var bit := 1 << surfaces[i]
+			if visited[index] & bit: continue
+			visited[index] |= bit
+		var id := data.object_id(chunk,i)
+		keys[str(styles[id]) if styles.has(id) else data.material_key(chunk,i)] = true
+	for key: String in keys:
 		var record := entry(key)
 		if not record.is_empty(): kinds[str(record.detail)] = true
 		elif key.begins_with("road:"): kinds[str(p.get("road_styles",{}).get(key,{}).get("detail_kind","asphalt"))] = true

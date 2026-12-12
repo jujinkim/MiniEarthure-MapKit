@@ -55,6 +55,14 @@ func run() -> void:
 	source.metallic_texture=bitmap;source.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
 	source.uv1_scale=Vector3(2,3,1);source.uv1_offset=Vector3(.2,.3,0)
 	var styled: ShaderMaterial=context.surface_material(source,0)
+	var disabled_normal := StandardMaterial3D.new()
+	disabled_normal.normal_texture = bitmap
+	var no_normal: ShaderMaterial = context.surface_material(disabled_normal, 0)
+	check(no_normal.shader == context.shader and styled.shader == context.normal_shader and styled.shader != no_normal.shader and
+		styled.shader.code.begins_with("#define MAPKIT_TANGENT_NORMAL"),
+		"only enabled normal maps select the shared tangent shader")
+	disabled_normal = null
+	no_normal = null
 	for slot: String in ["albedo","normal","ao","roughness","metallic"]:
 		check(styled.get_shader_parameter(slot+"_texture")==bitmap,slot+" original texture retained")
 	check(styled.get_shader_parameter("normal_strength")==source.normal_scale,"normal scale")

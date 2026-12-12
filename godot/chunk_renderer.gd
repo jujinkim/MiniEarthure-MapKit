@@ -357,7 +357,10 @@ static func begin(chunk: Dictionary, parent: Node3D, reserve: Callable = Callabl
 				fail(job, "E_MEMORY_BUDGET", "Shared display resources exceed memory allowance: %s (%d bytes cached)" % [id,resources.bytes()])
 				return job
 			job.claims[id] = key
-		if not resources.require_environment_tiles(APPEARANCE.required_tiles(view)) or not resources.begin_environment():
+		# Session workers supply the immutable list. Direct Editor previews
+		# resolve the same list from their source view at the point of use.
+		var tiles: Array = view.environment_tiles if view.has("environment_tiles") else APPEARANCE.required_tiles(view)
+		if not resources.require_environment_tiles(tiles) or not resources.begin_environment():
 			fail(job, "E_MEMORY_BUDGET", "Shared material tiles exceed memory allowance")
 			return job
 		var lamp_assets := {}

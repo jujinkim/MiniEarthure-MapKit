@@ -17,6 +17,7 @@ var pixels: Image
 var texture: ImageTexture
 var materials: Dictionary = {}
 var shader: Shader
+var normal_shader := Shader.new()
 var tile_size := 256
 var tile_cursor := 0
 var tile_kinds: Array = TILE_KINDS.duplicate()
@@ -87,10 +88,18 @@ func update(seconds: float, wet: float, snow: float, sun_altitude: float, sunset
 	pixels.set_pixel(1,0,Color(fposmod(seconds,86400.0),PROFILE.night_index(seconds),sun_altitude,sunset_minutes*60.0))
 	texture.update(pixels)
 
+## A uniform branch alone still requires vertex tangents on the Mobile renderer.
+## Keep the second program dormant for cells without an actual normal bitmap.
+func _surface_program(normal_map: bool) -> Shader:
+	if not normal_map: return shader
+	if normal_shader.code.is_empty():
+		normal_shader.code = "#define MAPKIT_TANGENT_NORMAL\n" + shader.code
+	return normal_shader
+
 func surface_material(source: Material, role: int, use_instances := false, defer_shader := false) -> Material:
 	if source is ShaderMaterial and source.get_meta("mapkit_pending_surface",false):
 		if not defer_shader:
-			source.shader = shader
+			source.shader = _surface_program(source.get_shader_parameter("normal_texture") != null)
 			source.remove_meta("mapkit_pending_surface")
 		return source
 	if not source is StandardMaterial3D: return source
@@ -103,7 +112,7 @@ func surface_material(source: Material, role: int, use_instances := false, defer
 			if materials[retired].get_ref() == null: materials.erase(retired)
 	var result := ShaderMaterial.new()
 	if defer_shader: result.set_meta("mapkit_pending_surface",true)
-	else: result.shader = shader
+	else: result.shader = _surface_program(source.normal_enabled and source.normal_texture != null)
 	result.set_shader_parameter("environment_data",texture)
 	result.set_shader_parameter("base_color",source.albedo_color)
 	result.set_shader_parameter("roughness",source.roughness)
@@ -248,6 +257,7 @@ func track(lease: RefCounted) -> void:
 	lease.track(pixels)
 	lease.track(texture)
 	lease.track(shader)
+	lease.track(normal_shader)
 	for tile: Texture2D in tiles.values(): lease.track(tile)
 	if facades != null: lease.track(facades)
 	for reference: WeakRef in materials.values():

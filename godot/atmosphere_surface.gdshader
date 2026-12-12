@@ -475,7 +475,9 @@ void fragment() {
     vec2 wall_dy = vec2(dot(position_dy,wall_tangent),position_dy.y);
     if(effect_weight>0.0) {
         if(roughness_enabled) surface_roughness*=mix(1.0,dot(texture(roughness_texture,UV),roughness_channel),effect_weight);
+#ifdef MAPKIT_TANGENT_NORMAL
         if(normal_enabled) { NORMAL_MAP=texture(normal_texture,UV).rgb; NORMAL_MAP_DEPTH=normal_strength*effect_weight; }
+#endif
         if(ao_enabled) { AO=mix(1.0,dot(texture(ao_texture,ao_uv2 ? UV2 : UV),ao_channel),effect_weight); AO_LIGHT_AFFECT=ao_light_affect; }
     }
     if(detail_enabled && !facade_relief && !curtain && view_distance<48.0 && effect_weight>0.0) {

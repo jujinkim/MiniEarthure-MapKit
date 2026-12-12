@@ -310,7 +310,7 @@ func pending_surface_tracking(complete: bool) -> void:
 	var tracked: int=item.lease.refs.size()
 	cache.prepare_template(key,"fixture",ASSETS)
 	check(item.lease.refs.size()==tracked and item.styling.mesh.surface_get_material(0)==pending,"shader activation keeps the tracked material and all five bitmap identities")
-	check(pending.shader==cache.environment_context().shader and not pending.has_meta("mapkit_pending_surface"),"unchanged binding still activates its shared shader")
+	check(pending.shader==cache.environment_context().normal_shader and not pending.has_meta("mapkit_pending_surface"),"pending binding activates its shared normal-map shader")
 	if complete:
 		while not cache.prepare_template(key,"fixture",ASSETS): pass
 	var amount: int=item.bytes
@@ -355,7 +355,7 @@ func override_binding_tracking(mode: String, complete: bool) -> void:
 			check(item.lease.refs.size()==tracked+(6 if mode=="opaque" else 0),"override finalization tracks only replacement bindings and their five bitmaps: "+mode)
 			check((held!=original)==(mode=="opaque"),"override identity follows opaque replacement or passthrough: "+mode)
 			if mode!="transparent":
-				check(held.shader==cache.environment_context().shader and not held.has_meta("mapkit_pending_surface"),"opaque/pending override has an active shared shader")
+				check(held.shader==cache.environment_context().normal_shader and not held.has_meta("mapkit_pending_surface"),"opaque/pending override has the shared normal-map shader")
 			if not complete: break
 	check(finalized==(2 if complete else 1),"shared override reaches the requested cancellation/completion boundary")
 	if complete: check(child.material_override==held,"multiple nodes share the final override identity")

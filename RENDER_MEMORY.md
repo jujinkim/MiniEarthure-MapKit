@@ -137,9 +137,18 @@ cell reservations and job-local importers; caches cannot subtract unproven allow
 
 ## Shared miniature material tiles
 
+For session cells, `regional_appearance.required_tiles` runs on the generation
+worker before publication. The ordered `environment_tiles` list stays with
+the transient chunk and includes hidden faces, independent road overrides,
+facade layers, extra regional batches and asset requirements. The packed scan
+uses one temporary byte per object to skip repeated object and surface pairs.
+It checks cancellation every 512 triangles. Direct previews resolve the same
+list on demand. Texture allocation and admission remain with the display cache.
+
 Weather reserves 6.625/23.5/68.5 MiB for ten 128/256/512 px racing tiles, five
 facade relief layers (at most 256 px) and CPU/GPU/mipmap/retirement overlap, even
-without admission callbacks; storefront signs are procedural and need no texture.
+without admission callbacks. Both shared surface programs use the context's
+fixed 1 MiB allowance. Storefront signs are procedural and need no texture.
 All five source bitmap slots join asset leases. See [materials](docs/RICHER_MATERIALS.md).
 
 ## Facade fixtures
