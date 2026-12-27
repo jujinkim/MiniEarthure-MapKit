@@ -267,7 +267,7 @@ pub(super) fn piece_with(instance: &Instance, cache: &mut piece_cache::PieceCach
     {
         return Err(error(
             "E_TRACK_SOURCE",
-            format!("instance {}: invalid width_cm/entry_width_cm/exit_width_cm (minimum 400 cm; body must use catalogue widths), preset or cubic control points", instance.id),
+            format!("instance {}: invalid width_cm/entry_width_cm/exit_width_cm (use the preset minimum; body must use catalogue widths), preset or cubic control points", instance.id),
         ));
     }
     let estimated_samples: usize = instance
@@ -399,10 +399,6 @@ fn compile_uncached(source: &Source) -> Result<Assembly> {
     }
     if source.terrain_policies.keys().any(|id|!names.contains_key(id)) {
         return Err(error("E_TRACK_SOURCE","terrain policy references missing piece"));
-    }
-    // Region widths belong to overlays on real maps, never standalone tracks.
-    if !source.terrain_integration && source.instances.iter().any(|i| [i.width_cm, i.entry_width_cm, i.exit_width_cm].iter().any(|w| *w < MIN_WIDTH_CM)) {
-        return Err(error("E_TRACK_SOURCE", "widths below 400 cm require a track overlay on an existing map"));
     }
     let mut connected = BTreeSet::new();
     for link in &source.road_connections {
@@ -847,7 +843,7 @@ pub(super) fn checkpoints_between(a: &Assembly, start_at: (usize, usize), finish
     selected.insert(start_key);
     let ordinary=|i:usize| {
         let p=&a.pieces[i];
-        p.width_cm>=400 && p.entry_width_cm>=400 && p.exit_width_cm>=400
+        p.width_cm>=150 && p.entry_width_cm>=150 && p.exit_width_cm>=150
             && ["straight","approach","finish_plaza","curve","curve_left","gentle45","gentle45_left",
                 "slope","slope_up","slope_down","curve_up","curve_down","curve_left_up","curve_left_down"].contains(&base_preset(&p.id))
             && !a.obstacles.iter().any(|o|o.piece_index==i)

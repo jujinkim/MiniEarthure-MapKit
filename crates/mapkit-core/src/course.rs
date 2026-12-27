@@ -52,7 +52,35 @@ pub struct Checkpoint {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct RouteLeg {
+    pub road: String,
+    pub reverse: bool,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CourseRoute {
+    pub main: Vec<RouteLeg>,
+    /// Complete alternative paths share start, finish and all gates.
+    pub branches: Vec<Vec<RouteLeg>>,
+    pub jumps: Vec<String>,
+    pub rails: Vec<String>,
+}
+impl CourseRoute {
+    fn empty(&self) -> bool { self == &Self::default() }
+    fn valid(&self) -> bool {
+        let paths = std::iter::once(&self.main).chain(&self.branches);
+        self.branches.len() <= 8 && paths.clone().map(Vec::len).sum::<usize>() <= 512
+            && paths.flatten().all(|l| label(&l.road,256))
+            && self.jumps.len()+self.rails.len()<=256
+            && self.jumps.iter().chain(&self.rails).all(|id|label(id,128))
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct CourseBody {
+    #[serde(default,skip_serializing_if="CourseRoute::empty")]
+    pub route: CourseRoute,
     pub map_id: String,
     pub display_name: String,
     pub world_content_hash: String,
@@ -134,7 +162,7 @@ impl CourseBody {
         effective_checkpoint_indices(&self.checkpoints)
     }
     pub fn validate(&self, bounds: &Bounds) -> Result<()> {
-        if !label(&self.map_id, 128)
+        if !self.route.valid() || !label(&self.map_id, 128)
             || !label(&self.display_name, 256)
             || !valid_hash(&self.world_content_hash)
             || self.checkpoints.len() > 64
@@ -170,7 +198,7 @@ impl CourseBody {
     pub fn geometry_hash(&self) -> Result<String> {
         // Names and driving content are separate identities. No reference points back into this hash.
         Ok(sha256(&canonical(
-            &serde_json::json!({"map_id":self.map_id, "mode":self.mode,
+            &serde_json::json!({"map_id":self.map_id, "route":self.route, "mode":self.mode,
             "start_mode":self.start_mode, "start_direction":self.start_direction,
             "checkpoints":self.checkpoints.iter().map(|c| serde_json::json!({
                 "position_cm":c.position_cm,"radius_cm":c.radius_cm,"shape":c.shape})).collect::<Vec<_>>()}),
@@ -341,4 +369,82 @@ pub fn capsule_entry(from: Capsule, to: Capsule, cp: &Checkpoint) -> Option<f64>
         search(f,speed,lo,mid,depth+1,budget).or_else(||search(f,speed,mid,hi,depth+1,budget))
     }
     search(&distance,speed,0.0,1.0,0,&mut 2048)
+}
+
+/// Resolve selected roads from the map. Only explicit graph joints connect levels.
+/// Width and elevation belong to the map, never to a network course message.
+pub fn road_corridor(d:&crate::MapDocument, body:&CourseBody, mut ground: impl FnMut(crate::Point)->Result<i64>) -> Result<serde_json::Value> {
+    use std::collections::{BTreeMap,BTreeSet};
+    use crate::Point;
+    let invalid=||error("E_COURSE_ROUTE","Select a continuous, directed RC course with shared gates");
+    if body.route.main.is_empty() || !body.route.valid() || body.start_mode!=StartMode::Ground
+        || body.effective_indices().len()<2 {return Err(invalid());}
+    let roads:BTreeMap<_,_>=d.roads.iter().map(|r|(r.id.as_str(),r)).collect();
+    let mut paths=vec![];
+    let mut count=0;
+    for route in std::iter::once(&body.route.main).chain(&body.route.branches) {
+        let mut segments=vec![];
+        let mut previous=None;
+        let mut first=None;
+        let mut used=BTreeSet::new();
+        if route.first()!=body.route.main.first() || body.mode==Mode::Sprint && route.last()!=body.route.main.last() {return Err(invalid());}
+        for leg in route {
+            crate::cancellation::checkpoint()?;
+            let r=roads.get(leg.road.as_str()).ok_or_else(invalid)?;
+            let (from,to)=if leg.reverse {(&r.to,&r.from)} else {(&r.from,&r.to)};
+            if !used.insert(&r.id) || previous.is_some_and(|p|p!=from) {return Err(invalid());}
+            first.get_or_insert(from);
+            previous=Some(to);
+            for j in 0..r.widths_cm.len() {
+                let i=if leg.reverse {r.widths_cm.len()-1-j} else {j};
+                let (a,b)=if leg.reverse {(r.points[i+1],r.points[i])} else {(r.points[i],r.points[i+1])};
+                if r.widths_cm[i]<60 || a==b {return Err(invalid());}
+                let n=if r.kind==crate::RoadKind::Ground {
+                    ((a[0]-b[0]).abs().max((a[2]-b[2]).abs())+99)/100
+                } else {1};
+                let mut prev=a;
+                for k in 0..=n.max(1) {
+                    let mut point:Vertex=std::array::from_fn(|j|a[j]+(b[j]-a[j])*k/n.max(1));
+                    if r.kind==crate::RoadKind::Ground {
+                        let xy:Point=[point[0],point[2]];
+                        point[1]=ground(xy)?;
+                    }
+                    if k>0 {
+                        count+=1;
+                        if count>8192 {return Err(invalid());}
+                        segments.push((prev,point,r.widths_cm[i],&r.id));
+                    }
+                    prev=point;
+                }
+            }
+        }
+        if segments.is_empty() || body.mode==Mode::Circuit && previous!=first {return Err(invalid());}
+        // A gate must occur on this path in forward order, including when a
+        // circuit starts part way along its first road.
+        let mut cursor=0;
+        let mut start=0;
+        let mut last_t=-1.;
+        for (index,cp) in body.checkpoints.iter().enumerate() {
+            let mut found=false;
+            while cursor<segments.len()+start+usize::from(start>0) {
+                let (a,b,width,id)=segments[cursor%segments.len()];
+                let v:[f64;3]=std::array::from_fn(|j|(b[j]-a[j]) as f64);
+                let delta:[f64;3]=std::array::from_fn(|j|(cp.position_cm[j]-a[j]) as f64);
+                let t=((0..3).map(|j|v[j]*delta[j]).sum::<f64>()/v.iter().map(|x|x*x).sum::<f64>()).clamp(0.,1.);
+                let dist=(0..3).map(|j|(delta[j]-v[j]*t).powi(2)).sum::<f64>();
+                if t>=last_t && dist <= (width as f64*0.5+12.).powi(2)
+                    && (index!=0 || (*id==cp.surface_id && v[0]*body.start_direction[0] as f64+v[2]*body.start_direction[1] as f64>0.)) {
+                    if index==0 && body.mode==Mode::Circuit { start=cursor; }
+                    found=true;
+                    last_t=t;
+                    break;
+                }
+                cursor+=1;
+                last_t=-1.;
+            }
+            if !found {return Err(invalid());}
+        }
+        paths.push(segments);
+    }
+    Ok(serde_json::json!({"paths":paths,"rails":body.route.rails,"jumps":body.route.jumps}))
 }

@@ -10,7 +10,7 @@ fn courses_and_evidence_roundtrip_without_changing_driving_content() {
     let world = empty.inspection.world_content_hash;
     let mut files = BTreeMap::new();
     for i in 0..2 {
-        let body = CourseBody {
+        let body = CourseBody { route: Default::default(),
             map_id: d.map_id.clone(),
             display_name: format!("Course {i}"),
             world_content_hash: world.clone(),
@@ -98,7 +98,7 @@ fn geometry_excludes_name_and_reference_but_includes_height_shape_direction() {
         min: [-10000, -10000],
         max: [10000, 10000],
     };
-    let mut body = CourseBody {
+    let mut body = CourseBody { route: Default::default(),
         map_id: "map".into(),
         display_name: "Name".into(),
         world_content_hash: "a".repeat(64),
@@ -132,7 +132,7 @@ fn geometry_excludes_name_and_reference_but_includes_height_shape_direction() {
 #[test]
 fn stored_overlap_does_not_rewrite_source_or_prevent_opening() {
     let mut d:MapDocument=serde_json::from_str(include_str!("../../../examples/minimal/document.json")).unwrap();
-    let body=CourseBody {map_id:d.map_id.clone(),display_name:"overlap".into(),world_content_hash:"a".repeat(64),mode:Mode::Sprint,start_mode:StartMode::Ground,start_direction:[1,0],checkpoints:vec![Checkpoint {position_cm:[1000,0,1000],radius_cm:100,shape:CheckpointShape::Sphere,placement_mode:PlacementMode::Free,surface_id:"terrain".into()};2]};
+    let body=CourseBody { route: Default::default(),map_id:d.map_id.clone(),display_name:"overlap".into(),world_content_hash:"a".repeat(64),mode:Mode::Sprint,start_mode:StartMode::Ground,start_direction:[1,0],checkpoints:vec![Checkpoint {position_cm:[1000,0,1000],radius_cm:100,shape:CheckpointShape::Sphere,placement_mode:PlacementMode::Free,surface_id:"terrain".into()};2]};
     let course=Course {format:"miniearthure-course".into(),format_version:1,course_id:sha256(&canonical(&body).unwrap()),definition:body,validation:None};
     d.courses=vec![course.clone()];
     let bytes=pack_bytes(d,BTreeMap::new()).unwrap();

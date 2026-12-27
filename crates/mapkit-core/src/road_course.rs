@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Shared with seed tracks: requested seconds are converted at this speed.
-pub const REFERENCE_SPEED_CMPS: u64 = 900;
+pub const REFERENCE_SPEED_CMPS: u64 = 500;
 pub const MIN_SECONDS: u16 = 20;
 pub const MAX_SECONDS: u16 = 300;
 const START_REACH_CM: f64 = 5_000.0;
@@ -24,11 +24,11 @@ const MAX_DEPTH: usize = 512;
 const MAX_TURN_DEG: f64 = 150.0;
 /// A junction that turns at least this much always carries a gate.
 const TURN_GATE_DEG: f64 = 30.0;
-const MIN_SPACING_CM: f64 = 5_000.0;
+const MIN_SPACING_CM: f64 = 1_000.0;
 const MAX_GATES: usize = 64;
 const MAX_GIMMICKS: u8 = 16;
 /// Kinds whose geometry or effect follows the road's own forward direction.
-const GIMMICK_KINDS: [&str; 5] = ["acceleration_panel", "jump_panel", "boost_chain", "ramp_low", "grind_rail"];
+const GIMMICK_KINDS: [&str; 3] = ["jump_panel", "ramp_low", "grind_rail"];
 /// Sized for 1:8 city blocks (about 12.5 m between junctions).
 const GIMMICK_MARGIN_CM: u64 = 300;
 /// Validated placements tried per kind for each requested gimmick.
@@ -79,6 +79,7 @@ pub struct Suggestion {
     pub gates: Vec<Checkpoint>,
     /// Ordered road IDs the route follows (the start road may appear at both ends).
     pub roads: Vec<String>,
+    pub route: crate::course::CourseRoute,
     pub length_cm: u64,
     pub target_cm: u64,
     /// Proposed `surface_attachments` to append; never applied here.
@@ -233,13 +234,13 @@ fn propose(d: &PreparedMap, request: &Request, selected: Option<&str>, grids: Op
     }
     let target = (u64::from(request.duration_seconds) * REFERENCE_SPEED_CMPS) as f64;
     let circuit = request.mode == Mode::Circuit;
-    let mut out = Suggestion { mode: request.mode.clone(), start_direction: [0, 1_000_000], gates: vec![], roads: vec![], length_cm: 0,
+    let mut out = Suggestion { route: Default::default(), mode: request.mode.clone(), start_direction: [0, 1_000_000], gates: vec![], roads: vec![], length_cm: 0,
         target_cm: target as u64, attachments: vec![], road_designs: vec![], shortcuts: vec![], diagnostics: vec![], applicable: false };
     let positions: BTreeMap<&str, Vertex> = d.nodes.iter().map(|n| (n.id.as_str(), n.position)).collect();
     let usable: Vec<usize> = (0..d.roads.len()).filter(|&i| {
         let r = &d.roads[i];
         r.points.len() >= 2 && r.from != r.to && positions.contains_key(r.from.as_str()) && positions.contains_key(r.to.as_str())
-            && r.widths_cm.iter().all(|&w| w >= request.min_width_cm)
+            && r.widths_cm.iter().all(|&w| w >= request.min_width_cm.max(60))
             && (d.play_area.is_empty() || r.points.iter().all(|p| crate::in_play_area(d, [p[0],p[2]])))
     }).collect();
     let mut arms: BTreeMap<&str, Vec<(usize, bool)>> = BTreeMap::new();
@@ -364,6 +365,8 @@ fn propose(d: &PreparedMap, request: &Request, selected: Option<&str>, grids: Op
     let norm = direction[0].hypot(direction[1]);
     if norm > 0.0 { out.start_direction = [libm::round(direction[0] / norm * 1e6) as i64, libm::round(direction[1] / norm * 1e6) as i64]; }
     out.roads = best.legs.iter().map(|l| d.roads[l.road].id.clone()).collect();
+    out.route.main = best.legs.iter().take(best.legs.len()-usize::from(circuit))
+        .map(|l| crate::course::RouteLeg {road:d.roads[l.road].id.clone(),reverse:!l.forward}).collect();
     out.length_cm = total.round() as u64;
     let Some(grids) = grids else {
         out.applicable = keyed.len() >= 2;
@@ -501,6 +504,10 @@ fn gimmicks(d: &MapDocument, original: &MapDocument, skip: &BTreeSet<usize>, req
     let hosts: BTreeSet<String> = chosen.iter().map(|c| c.1.clone()).filter(|r| designed.contains(r)).collect();
     out.road_designs = hosts.into_iter().map(|id| RoadDesign { design: work.roads[find(&work, &id).unwrap()].design.clone().unwrap(), road_id: id }).collect();
     out.attachments = chosen.into_iter().map(|c| c.2).collect();
+    for item in &out.attachments {
+        if item.kind=="grind_rail" {out.route.rails.push(item.id.clone());}
+        else {out.route.jumps.push(item.id.clone());}
+    }
     Ok(())
 }
 

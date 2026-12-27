@@ -561,7 +561,7 @@ fn sharing_roundtrip_keeps_selected_course_evidence_preview_and_driving_identity
     use mapkit_core::course::*;
     let original=package(document());
     let p=read_bytes(&original).unwrap();
-    let mut course=Course::from_definition(CourseBody {map_id:p.document.map_id.clone(),display_name:"Shared circuit".into(),
+    let mut course=Course::from_definition(CourseBody { route: Default::default(),map_id:p.document.map_id.clone(),display_name:"Shared circuit".into(),
         world_content_hash:p.inspection.world_content_hash.clone(),mode:Mode::Sprint,start_mode:StartMode::Ground,
         start_direction:[1,0],checkpoints:vec![[1000,0,1000],[10000,0,1000]].into_iter().map(|position_cm|Checkpoint {
             position_cm,radius_cm:100,shape:CheckpointShape::Sphere,placement_mode:PlacementMode::Free,surface_id:String::new()

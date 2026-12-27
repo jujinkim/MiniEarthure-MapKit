@@ -326,10 +326,18 @@ earlier documents keep their bytes, world hashes and generated geometry.
   never certifies completion. Courses and records join package integrity but not
   driving-content hashes. Stale references are preserved so consumers can show
   "revalidation required".
-- `MapDocument.free_roam` is a required boolean: false for manual/seeded documents,
-  true for external geographic imports. It enters both content hashes, regional
-  metadata and inspection. `reseal_track_document` edits it for generated sources
-  after verifying exact current geometry.
+- `MapDocument.free_roam` remains a required v1 boolean. New documents set it
+  to false. A playable course requires a ground start and an explicit `route`.
+  `main` holds directed legs with `road` and `reverse`. Each of up to eight
+  `branches` describes a complete alternative in gate order. `jumps` and
+  `rails` identify authored actions and lines. The route participates in the
+  definition and geometry hashes. Export binds a new draft's zero hash to its
+  payload. Saved drafts remain editable independently of play admission.
+- `MapKitBridge.course_corridor` validates the package binding and resolves
+  directed graph joints or the compiled assembly into paths of
+  `[from_xyz_cm,to_xyz_cm,width_cm,surface_id]`. Ground sections follow
+  fitted heights. Decks retain authored heights. Road courses share a budget
+  of 512 legs, 8192 segments and one million terrain samples.
 - Optional `MapDocument.backdrop` names display-only scenery for a standalone track
   map: `rc_arena` (also the meaning of absence) or one of the seven default-world
   themes (`village`, `neon_harbor`, `deep_forest`, `red_canyon`, `snow_mountain`,

@@ -348,6 +348,15 @@ impl MapKitBridge {
         })())
     }
     #[func]
+    fn course_corridor(&self, raw: GString) -> GString {
+        response_warned(self.scoped(|| (|| {
+            let p=self.package.as_ref().ok_or_else(||mapkit_core::error("E_STATE","open package first"))?;
+            let course:mapkit_core::course::Course=mapkit_core::course::decode(raw.to_string().as_bytes())?;
+            course.validate(&p.inspection.world_content_hash,&p.document.bounds)?;
+            mapkit_package::assembled_track::corridor(p,&course)
+        })()))
+    }
+    #[func]
     fn verify_track(&self, course: GString) -> GString {
         response_warned(self.scoped(|| (|| {
             let p=self.package.as_ref().ok_or_else(||mapkit_core::error("E_STATE","open package first"))?;

@@ -498,7 +498,20 @@ fn pack_inner(mut d: MapDocument, mut files: BTreeMap<String, Vec<u8>>, bind_ove
         mapkit_core::assembled_track::composite::executable(&d)?;
         mapkit_core::assembled_track::verify_document(&d)?;
     }
-    if bind_overlay { assembled_track::bind_overlay_course(&mut d,&files)?; }
+    if bind_overlay {
+        assembled_track::bind_overlay_course(&mut d,&files)?;
+        // Bind newly authored drafts only at export, with the complete payload.
+        if d.courses.iter().any(|c|!c.definition.route.main.is_empty() && c.definition.world_content_hash=="0".repeat(64)) {
+            let hash=content_hash(&d,&files)?;
+            for c in &mut d.courses {
+                if !c.definition.route.main.is_empty() && c.definition.world_content_hash=="0".repeat(64) {
+                    let mut def=c.definition.clone();
+                    def.world_content_hash=hash.clone();
+                    *c=mapkit_core::course::Course::from_definition(def,&d.bounds)?;
+                }
+            }
+        }
+    }
     files.insert("document.json".into(), canonical(&d)?);
     let preview = preview::from_files(&files)?;
     let mut paths = references(&d)?;

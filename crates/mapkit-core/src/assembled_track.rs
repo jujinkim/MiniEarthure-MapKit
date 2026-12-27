@@ -7,14 +7,14 @@ use crate::*;
 pub const WIDTH: i64 = 400;
 pub const MIN_WIDTH_CM: u32 = 400;
 pub const PASSAGE_CM: i64 = 220;
-pub const WALL: i64 = 60;
+pub const WALL: i64 = 16;
 pub const TILE_CM: i64 = 800;
 pub const START_PIECES: usize = 3;
 pub const FINISH_ENTRY_CM: i64 = 800;
 pub const FINISH_RADIUS_CM: i64 = 800;
 pub const FINISH_WALL_CM: i64 = 120;
 /// Outward only: authored lane width and barrier height do not change.
-pub const WALL_THICKNESS_CM: i64 = 50;
+pub const WALL_THICKNESS_CM: i64 = 6;
 const SLOT: i64 = TILE_CM * 4;
 const LOOP_RADIUS: u32 = 525;
 const LOOP_WIDTH: u32 = MIN_WIDTH_CM;
@@ -51,7 +51,7 @@ pub mod jump_shortcuts;
 pub use seed_streams::track_seed_defaults;
 use seed_streams::next;
 pub const WIDTHS: &[u32] = &[400, 600, 800, 1200, 1800];
-const ROAD_WIDTHS: &[u32] = &[400, 600, 800, 1200];
+const ROAD_WIDTHS: &[u32] = &[150, 200, 250, 300, 400, 600, 800, 1200];
 pub const MAX_PORT_WIDTH_CM: u32 = 1800;
 /// Region-scale widths for ordinary pieces in map overlays, matching 1:8 roads
 /// (150 cm import floor). Seeded generation and special pieces never use them.
@@ -63,6 +63,7 @@ const REGION_PRESETS: &[&str] = &["straight", "curve", "curve_left", "sharp_curv
 mod grounding;
 pub use grounding::Support;
 pub(crate) use grounding::terrain_supports;
+mod rc;
 mod obstacles;
 pub use obstacles::Obstacle;
 
@@ -428,7 +429,7 @@ fn base_preset(id: &str) -> &str {
 }
 fn catalogue_piece(id: &str) -> Piece {
     let width = catalogue_width(id);
-    let port = if base_preset(id) != id { width } else { 400 };
+    let port = width;
     variant(id, width, port, port)
 }
 /// Public choices are deliberately separate from resolved road presets.
@@ -457,6 +458,7 @@ pub fn fingerprint() -> String {
     sha256(
         &[
             include_bytes!("assembled_track.rs").as_slice(),
+            include_bytes!("assembled_track/rc.rs").as_slice(),
             include_bytes!("special_track.rs").as_slice(),
             include_bytes!("curve_sampling.rs").as_slice(),
             include_bytes!("assembled_track/track_grid.rs").as_slice(),
@@ -493,18 +495,21 @@ pub fn runtime_metadata(a: &Assembly) -> serde_json::Value {
     value["progress_checkpoints"]=serde_json::json!(authoring::effective_checkpoints(a).into_iter().map(|(piece_index,sample_index)|serde_json::json!({"piece_index":piece_index,"sample_index":sample_index})).collect::<Vec<_>>());
     value
 }
+pub fn rc_preset(id:&str)->bool {
+    !pipe_piece(id) && !["loop","tube_entry","tube_exit","flight_curve","acceleration_panel","boost_chain","air_ring","offset_jump","jump"].contains(&id)
+}
 pub fn catalogue() -> serde_json::Value {
-    serde_json::json!({"format_version":1,"width_cm":WIDTH,"wall_height_cm":WALL,"wall_thickness_cm":WALL_THICKNESS_CM,
-        "min_width_cm":MIN_WIDTH_CM,"region_min_width_cm":REGION_MIN_WIDTH_CM,"loop_min_width_cm":MIN_WIDTH_CM,"pipe_default_radius_cm":SpecialTrack::DEFAULT_PIPE_RADIUS_CM,"pipe_radii_cm":SpecialTrack::PIPE_RADII_CM,"loop_default_width_cm":MIN_WIDTH_CM,"pipe_min_radius_cm":crate::special_track::SpecialTrack::MIN_PIPE_RADIUS_CM,"tile_size_cm":TILE_CM,"defaults":Settings::default(),"generator_fingerprint":fingerprint(),
-        "selection_ids":selection_ids(),"templates":templates::catalogue(),"obstacle_kinds":obstacles::KINDS,"basic_piece_ids":basic_ids(),"widths_cm":WIDTHS,"reference_speed_cmps":SPEED,
-        "entries":catalogue_ids().iter().map(|id| serde_json::json!({"id":id,"category":category(id),"widths_cm":supported_widths(id),"default_width_cm":catalogue_width(id),"min_port_width_cm":minimum_port_width(id),"region_widths_cm":region_widths(id),"max_port_width_cm":maximum_port_width(id),"ports":["entry","exit"]})).collect::<Vec<_>>(),
+    serde_json::json!({"format_version":1,"width_cm":200,"wall_height_cm":WALL,"wall_thickness_cm":WALL_THICKNESS_CM,
+        "min_width_cm":150,"region_min_width_cm":REGION_MIN_WIDTH_CM,"loop_min_width_cm":MIN_WIDTH_CM,"pipe_default_radius_cm":SpecialTrack::DEFAULT_PIPE_RADIUS_CM,"pipe_radii_cm":SpecialTrack::PIPE_RADII_CM,"loop_default_width_cm":MIN_WIDTH_CM,"pipe_min_radius_cm":crate::special_track::SpecialTrack::MIN_PIPE_RADIUS_CM,"tile_size_cm":TILE_CM,"defaults":Settings::default(),"generator_fingerprint":fingerprint(),
+        "selection_ids":selection_ids(),"templates":templates::catalogue(),"obstacle_kinds":obstacles::KINDS,"basic_piece_ids":basic_ids().iter().filter(|id|rc_preset(id)).collect::<Vec<_>>(),"widths_cm":ROAD_WIDTHS,"reference_speed_cmps":SPEED,
+        "entries":catalogue_ids().iter().filter(|id|rc_preset(id)).map(|id| serde_json::json!({"id":id,"category":category(id),"widths_cm":supported_widths(id),"default_width_cm":catalogue_width(id),"min_port_width_cm":minimum_port_width(id),"region_widths_cm":region_widths(id),"max_port_width_cm":maximum_port_width(id),"ports":["entry","exit"]})).collect::<Vec<_>>(),
         "selection_groups":{"cylinder":["cylinder","cylinder_curve","cylinder_curve_left","cylinder_uturn","cylinder_uturn_left","cylinder_s_rise","cylinder_wide","cylinder_wide_curve","cylinder_wide_curve_left","cylinder_wide_uturn","cylinder_wide_uturn_left","cylinder_wide_s_rise"]},
         "length_options":{"circuit":tier::options(true),"sprint":tier::options(false)},
         "pipe_control_points":{"presets":PIPE_CONTROL_PRESETS,"widths_cm":[400,600],"points":"4+3k, k<=6","origin":[0,0,0],"start_direction":[0,0,1],
             "coordinate_limit_cm":PIPE_CONTROL_LIMIT_CM,"min_radius_cm":{"400":pipe_min_radius_cm(400),"600":pipe_min_radius_cm(600)},
             "max_grade_percent":15,"level_end_tangent":true,"max_frames":PIPE_MAX_FRAMES,"frame_spacing_cm":50},
         "catalogue_fingerprint":catalogue_fingerprint(),
-        "pieces":catalogue_ids().iter().map(|id| catalogue_piece(id)).collect::<Vec<_>>()})
+        "pieces":catalogue_ids().iter().filter(|id|rc_preset(id)).map(|id| catalogue_piece(id)).collect::<Vec<_>>()})
 }
 pub fn catalogue_fingerprint() -> String {
     static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -534,7 +539,7 @@ pub fn supported_widths(id: &str) -> &'static [u32] {
         ROAD_WIDTHS
     }
 }
-pub fn minimum_port_width(_id: &str) -> u32 { MIN_WIDTH_CM }
+pub fn minimum_port_width(id: &str) -> u32 { if supported_widths(id).contains(&150) { 150 } else { MIN_WIDTH_CM } }
 /// Additional overlay-only body widths; empty for presets that keep 400 cm.
 pub fn region_widths(id: &str) -> &'static [u32] {
     if REGION_PRESETS.contains(&id) && catalogue_ids().contains(&id) { REGION_WIDTHS } else { &[] }
@@ -543,6 +548,7 @@ pub fn maximum_port_width(id: &str) -> u32 {
     if pipe_piece(id) || ["loop", "overpass"].contains(&id) { 1200 } else { MAX_PORT_WIDTH_CM }
 }
 fn catalogue_width(id: &str) -> u32 {
+    if supported_widths(id).contains(&200) { return 200; }
     if ULTRA_WIDE_PRESETS.iter().any(|(wide, _)| *wide == id) {
         1800
     } else if base_preset(id) != id {
@@ -1414,7 +1420,7 @@ pub fn assemble(settings: &Settings) -> Result<Assembly> {
 #[doc(hidden)]
 pub fn assemble_with_stats(settings: &Settings) -> Result<(Assembly, GenerationStats)> {
     counters::bump(&counters::ASSEMBLIES);
-    finish::assemble(settings)
+    rc::assemble(settings)
 }
 #[doc(hidden)]
 pub mod counters {

@@ -397,7 +397,7 @@ pub(super) fn shape(p: &mut Piece, width: u32) -> bool {
         0.0
     };
     if id.starts_with("banked_hairpin") {
-        let radius=1200.max(width) as f64;
+        let radius=if width<=300 { width as f64*2.0 } else {1200.max(width) as f64};
         let arc=std::f64::consts::PI*radius;
         let length=1600.0+arc;
         let begin=800.0/length; let end=(800.0+arc)/length;

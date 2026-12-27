@@ -233,11 +233,12 @@ fn bounds(vertices: &[Vertex]) -> (Vertex,Vertex) {
 // and convex collision. Each chunk is a v1 structure with at most 32 convexes.
 pub(super) fn rail_solids(line: &crate::grind::GrindLine) -> Vec<Gimmick> {
     let samples = line.samples();
+    let half=f64::from(line.capture_width_cm)*0.5;
     let rings: Vec<[Vertex;4]> = samples.iter().map(|s| {
         let basis = geometry::basis(s);
         std::array::from_fn(|i|std::array::from_fn(|j| s.position_cm[j]
-            + round(basis[j][0]*if i&1==0 {-20.0} else {20.0})
-            + round(basis[j][1]*if i&2==0 {-40.0} else {0.0})))
+            + round(basis[j][0]*if i&1==0 {-half} else {half})
+            + round(basis[j][1]*if i&2==0 {-2.0*half} else {0.0})))
     }).collect();
     rings.windows(2).collect::<Vec<_>>().chunks(32).enumerate().map(|(n,chunk)| {
         let position = chunk[0][0][0];

@@ -18,6 +18,7 @@ pub fn course(document: &MapDocument, world: &str) -> Result<Course> {
     let first = &a.pieces[a.routes[0].pieces[0]].path[0];
     Course::from_definition(
         CourseBody {
+            route: assembly_route(a),
             map_id: document.map_id.clone(),
             display_name: if a.authoring.is_some() {
                 format!(
@@ -138,4 +139,52 @@ pub fn compile_source(source: &track::authoring::Source) -> Result<MapDocument> 
     }
     d.validate()?;
     Ok(d)
+}
+
+fn assembly_route(a: &track::Assembly) -> CourseRoute {
+    let path=|r:&track::authoring::Route|r.pieces.iter().map(|i|RouteLeg{
+        road:format!("assembled-road-{i}"),reverse:false
+    }).collect();
+    let source=a.authoring.as_ref().or(a.seed_source.as_ref());
+    CourseRoute {main:path(&a.routes[0]),branches:a.routes.iter().skip(1).map(path).collect(),
+        jumps:source.into_iter().flat_map(|s|&s.actions).map(|j|j.id.clone()).collect(),
+        rails:source.into_iter().flat_map(|s|&s.grind_lines).map(|l|l.id.clone()).collect()}
+}
+
+/// Course selection is stricter than opening an editable document.
+pub fn corridor(package:&Package,c:&Course)->Result<serde_json::Value>{
+    let d=&package.document;
+    let def=&c.definition;
+    if d.free_roam || def.start_mode!=StartMode::Ground || def.effective_indices().len()<2 || def.map_id!=d.map_id {
+        return Err(error("E_COURSE_ROUTE","Select a named, track-only ground course"));
+    }
+    if let Some(a)=&d.assembled_track {
+        if def.route.main.first().is_some_and(|l|l.road.starts_with("assembled-road-")) {
+            if a.routes.is_empty() || !a.issues.is_empty() || def.route!=assembly_route(a)
+                || a.pieces.iter().any(|p| !track::rc_preset(&p.id))
+                || a.authoring.as_ref().or(a.seed_source.as_ref()).is_some_and(|s|!s.jump_shortcuts.is_empty() || s.actions.iter().any(|i|i.kind!="jump_panel")) {
+                return Err(error("E_COURSE_ROUTE","Select a supported RC assembly"));
+            }
+            verify_course(d,&def.world_content_hash,c)?;
+            let paths:Vec<Vec<_>>=a.routes.iter().map(|r|r.pieces.iter().flat_map(|&i|{
+                a.pieces[i].path.windows(2).map(move |w|(w[0].position_cm,w[1].position_cm,2*w[0].lateral_cm.min(w[1].lateral_cm),format!("assembled-road-{i}")))
+            }).collect()).collect();
+            return Ok(serde_json::json!({"paths":paths,"assembled":true,"rails":def.route.rails,"jumps":def.route.jumps}));
+        }
+    }
+    let mut cache=BTreeMap::new();
+    let mut samples=0;
+    mapkit_core::course::road_corridor(d,def,|xy| {
+        let cell=d.cell_at(xy).ok_or_else(||error("E_COURSE_ROUTE","road outside map"))?;
+        if let std::collections::btree_map::Entry::Vacant(entry)=cache.entry(cell) {
+            let grid=package.generation_heightgrid(cell)?;
+            let heights_cm=d.ground_corner_heights(cell,grid.as_ref())?;
+            samples+=heights_cm.len();
+            if samples>1_000_000 {return Err(error("E_BUDGET","route height samples"));}
+            let spacing=d.heightmap(cell).map_or(d.cell_size_cm,|h|h.spacing_cm);
+            entry.insert((d.cell_bounds(cell)?,spacing as i64,HeightGrid{side:(d.cell_size_cm/spacing+1) as usize,heights_cm}));
+        }
+        let (area,spacing,grid)=&cache[&cell];
+        Ok(mapkit_core::terrain_height(area,*spacing,grid.side,Some(grid),d.terrain_base_cm,xy))
+    })
 }

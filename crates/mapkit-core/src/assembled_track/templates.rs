@@ -4,12 +4,7 @@ use super::*;
 use authoring::{Action, Checkpoint, Connection, PanelAlignment, Path, Source};
 
 pub fn catalogue() -> serde_json::Value {
-    let mut rows = vec![
-        serde_json::json!({"id":"double_jump","category":"action"}),
-        serde_json::json!({"id":"air_ring_chain","category":"action"}),
-        serde_json::json!({"id":"grind_shortcut","category":"gimmick"}),
-    ];
-    rows.extend(jump_shortcuts::IDS.map(|id|serde_json::json!({"id":id,"category":"gimmick"})));
+    let mut rows = vec![serde_json::json!({"id":"grind_shortcut","category":"gimmick"})];
     rows.extend(corner_shortcuts::IDS.map(|id|serde_json::json!({"id":id,"category":"gimmick"})));
     serde_json::json!(rows)
 }
