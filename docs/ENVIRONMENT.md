@@ -76,7 +76,9 @@ texture, within the existing atmosphere allowance; retained LUT resources keep
 that lease alive. The grade covers sky, vehicles and scenery after tonemapping,
 while Canvas HUD colours stay unchanged. Materials retain their authored colours.
 Direct light follows solar elevation, with cooler snow illumination and brighter
-olive-neutral ambient fill for readable shaded faces. Existing
+olive-neutral ambient fill for readable shaded faces. After dusk a visible
+standalone track in the same World3D adds cool stadium fill. Hidden tracks
+and independent preview worlds leave the local settlement lighting alone. Existing
 light/shadow pools, authority and display-distance limits are unchanged.
 
 Golden hour (`sky_hour.gd`): by the weight `golden(deg, cover)` (1 from 0° to 6°

@@ -77,7 +77,10 @@ consumer limits still govern admission; borrowers retain charges after shutdown.
 outer shell and structural support materials. The three seed palettes pair
 petrol and mint, sage and gold, or clay and copper. Road segments use nearby
 tones within a venue. The shared weather texture drives upward wet sheen,
-puddles and snow cover. Reflective barrier blocks remain visible after dark.
+puddles and snow cover. Reflective barrier blocks and overlapping pools of
+light on the deck follow the daylight channel after dusk. All cells share
+world-space light positions. Tiled floors, mown grass and layered clay
+distinguish the three arenas.
 The near deck carries two intermittent rubber trails, seams and light edge
 wear. A ground strip below the track picks up the venue accent in hatch marks
 and drainage grilles. Surface grain fades with the pixel footprint. Panel

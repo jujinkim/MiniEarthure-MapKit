@@ -86,7 +86,12 @@ role); the collision floor `assembled-venue-floor` stays hidden. The map's optio
 `backdrop` picks the scenery: absent or `rc_arena` keeps the seeded RC venue (floor,
 walls, banners, pits and stands). A single MultiMesh fills the paddock with
 static pit markings, canopy ribs, lights and venue-specific stands, trees or
-containers. The seven default-world themes use
+containers. One more MultiMesh repeats up to 64 low lamp clusters, planted
+beds or rock gardens at least 4.65 m from the surveyed centre lines, clear
+of the pits and stands. Indoor lamps have a second surface for light spill.
+The infield survey includes alternate paths and skips decoration on low,
+wide or oversized tracks (768 spans and 144 placement probes). The seven
+default-world themes use
 `backdrop_stage.gd`: a themed ground plane, then seeded scatter (4–16 m), buildings
 (20–48 m) and landmarks (58 m) outside the venue floor, at most 96 + 32 + 3 models
 from `godot/backdrops/<theme>/`, copies of the authored default-world models.

@@ -151,6 +151,14 @@ func configure(environment: Environment, key: DirectionalLight3D, low_quality: b
 	_clear_splashes()
 	apply_display_quality(quality)
 
+# A standalone circuit has a permanent lighting rig. An Editor preview or
+# a loaded but hidden stage must not brighten a different view or district.
+func _in_venue() -> bool:
+	if not is_inside_tree(): return false
+	for stage: Node3D in get_tree().get_nodes_in_group(&"mapkit_rc_venue"):
+		if stage.is_visible_in_tree() and stage.get_world_3d()==get_world_3d(): return true
+	return false
+
 func update_environment(state: RefCounted, camera_position: Vector3, _vehicles: Array, resources: RefCounted = null, immediate := false) -> void:
 	if state == null or state.config.is_empty(): return
 	var celestial: Dictionary = state.celestial()
@@ -160,6 +168,9 @@ func update_environment(state: RefCounted, camera_position: Vector3, _vehicles: 
 	settlement = str(design.get("settlement","urban" if design.get("concept")=="metropolis" else "sparse"))
 	var night_ambient := 0.22 if settlement == "urban" else (0.028 if settlement == "village" else 0.012)
 	var night_color := Color(0.42,0.49,0.63) if settlement == "urban" else Color(0.23,0.32,0.48)
+	if day<1.0 and _in_venue():
+		night_ambient=.58
+		night_color=Color(.55,.72,.94)
 	var now := Time.get_ticks_msec()
 	var delta := 0.1 if _last_update < 0 else clampf(float(now - _last_update) / 1000.0,0.0,0.25)
 	_last_update = now

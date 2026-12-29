@@ -28,6 +28,18 @@ func run() -> void:
 		var world := Node3D.new();root.add_child(world)
 		var stage := STAGE.create(native.map_bounds(),runtime);world.add_child(stage)
 		check(stage.get_meta("rc_venue_theme")==seed,"seeded venue style")
+		var lights:=preload("../environment_renderer.gd").new()
+		world.add_child(lights)
+		check(lights._in_venue(),"stadium bounce applies to its own world")
+		stage.hide()
+		check(not lights._in_venue(),"hidden stadium has no effect on ambient light")
+		stage.show()
+		var isolated:=SubViewport.new()
+		isolated.own_world_3d=true
+		world.add_child(isolated)
+		lights.reparent(isolated)
+		check(not lights._in_venue(),"preview lights never affect a second world")
+		isolated.free()
 		var start := STAGE.point(generated.data.document.courses[0].definition.checkpoints[0].position_cm)
 		check(stage.get_node("TimingGate").position.is_equal_approx(start),"timing stripe follows first gate")
 		check(STAGE.point(STAGE._timing_sample(assembly).position_cm).is_equal_approx(start),"authoring and runtime gates agree")
@@ -45,6 +57,21 @@ func run() -> void:
 				if layer=="ServiceApron": check(v.y<float(runtime.floor.min_cm[1])*.01+.025,"apron stays below deck")
 		var seats: MultiMesh = stage.get_node("Paddock").multimesh
 		check(seats.instance_count>60 and seats.instance_count<=512,"bounded arena with instanced details")
+		var infield:=preload("../circuit_infield.gd").new()
+		var floor_y: float=runtime.floor.min_cm[1]*.01
+		check(infield._survey(runtime,floor_y),"deck clearance")
+		var shrubs: MultiMesh=stage.get_node("Infield").multimesh
+		check(shrubs.instance_count>0 and shrubs.instance_count<=infield.MAX_COPIES,"bounded infield")
+		check(shrubs.mesh.get_surface_count()==(2 if seed==0 else 1),"static beacon spill only at the indoor arena")
+		var bounds:=shrubs.mesh.get_aabb()
+		check(bounds.end.y<1.2 and shrubs.mesh.surface_get_array_len(0)<=240*3,"one low detail model")
+		for i in shrubs.instance_count:
+			var pose:=shrubs.get_instance_transform(i)
+			check(infield._clear(Vector2(pose.origin.x,pose.origin.z)),"clear of every drive ribbon")
+			check(is_equal_approx(pose.origin.y,floor_y),"infield grounded")
+		var oversized: Array=[]
+		oversized.resize(infield.MAX_SPANS+2)
+		check(not preload("../circuit_infield.gd").new()._survey({"pieces":[{"path":oversized}]},floor_y),"skip a partial survey")
 		var colors := VENUE.palette(seed)
 		for road: Color in colors.road:
 			check(absf(road.get_luminance()-colors.road[0].get_luminance())<.06,"consistent road brightness")

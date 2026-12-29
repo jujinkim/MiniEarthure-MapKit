@@ -45,9 +45,22 @@ void fragment() {
 	} else if(floor_surface) {
 		vec2 tile=abs(fract(p.xz/4.0)-.5);
 		float seam=smoothstep(.485-clamp(footprint*.12,0.0,.08),.5,max(tile.x,tile.y));
-		if(theme==0) color*=1.0-.20*seam*(1.0-smoothstep(.1,.6,footprint));
-		else if(theme==1) color*=.94+.045*sin(p.x*1.4+p.z*.45)+.05*sin(p.z*.41);
-		else color*=.89+.09*sin(p.x*.6+sin(p.z*.96))+.07*sin(p.z*.47);
+		if(theme==0) {
+			color*=1.0-.20*seam*(1.0-smoothstep(.1,.6,footprint));
+			color*=.95+.06*sin(p.x*.55+p.z*.25);
+		} else if(theme==1) {
+			// Alternating cuts in the turf. The short blades fade with distance.
+			float edge=clamp(footprint*.09,.004,.23);
+			float stripe=smoothstep(.25-edge,.25+edge,abs(fract(dot(p.xz,vec2(.173,.12)))-.5));
+			color*=.87+.12*stripe+.045*sin(p.x*1.4+p.z*.45)+.05*sin(p.z*.41);
+			vec2 blade=floor(p.xz*vec2(15.0,24.0));
+			float blade_tint=fract(52.982*fract(dot(blade,vec2(.06711,.00584))));
+			color*=1.0+(blade_tint-.5)*.23*(1.0-smoothstep(.02,.07,footprint));
+		} else {
+			float stratum=sin(p.x*.6+sin(p.z*.96));
+			color*=.89+.09*stratum+.07*sin(p.z*.47);
+			color*=1.0+.045*cos(p.z*6.0+3.0*stratum)*(1.0-smoothstep(.07,.3,footprint));
+		}
 	} else {
 		color *= 0.92+0.16*grain;
 	}
@@ -59,6 +72,15 @@ void fragment() {
 		float side=1.0-smoothstep(.12,.72,abs(normal_world.y));
 		color=mix(color,vec3(.18,.23,.25),side*.42);
 		color*=.965+.035*worn;
+		if(sky.w<.96) {
+			// Fixed, overlapping light pools leave the surface legible between
+			// headlights. World coordinates keep seams out of streaming borders.
+			vec2 pool=abs(fract(p.xz*.105+vec2(.21,.39))-.5);
+			float spot=1.0-smoothstep(.06,.59,length(pool));
+			float dusk=1.0-smoothstep(.0,.96,sky.w);
+			vec3 flood=mix(vec3(.32,.54,.82),vec3(1.03,.93,.79),spot);
+			EMISSION=(color*flood*(.17+.47*spot)+vec3(.007,.009,.014))*dusk*facing_up;
+		}
 	}
 	if(detail_enabled && length(VERTEX)<48.0) {
 		vec4 detail=texture(detail_tile,detail_uv(p,normal_world));
