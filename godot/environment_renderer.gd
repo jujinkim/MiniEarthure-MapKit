@@ -184,7 +184,7 @@ func update_environment(state: RefCounted, camera_position: Vector3, _vehicles: 
 	settings.ambient_light_color = night_color.lerp(SKY_HOUR.blend(Color(0.72,0.73,0.66),SKY_HOUR.LOW_AMBIENT_KEYS,SKY_HOUR.LOW_AMBIENT,deg,golden),day)
 	settings.ambient_light_energy = lerpf(night_ambient,0.52,day)*(1.0-_clouds*0.38)
 	# Preserve night blacks and snow whites without a quality-dependent grade.
-	color_grade.update(day,clampf(_snow*2.0,0.0,1.0),golden)
+	color_grade.update(day,clampf(_snow*2.0,0.0,1.0),golden,_wet)
 	settings.adjustment_saturation = lerpf(1.0,.98,day*(1.0-_snow*2.0))+0.05*golden
 	settings.fog_light_color = Color(0.004,0.007,0.015).lerp(SKY_HOUR.DAY_FOG.lerp(SKY_HOUR.fog(deg),golden),day)
 	_weather_fog_density = lerpf(0.0008,0.006,_clouds*float(state.config.intensity))

@@ -10,6 +10,7 @@ uniform bool floor_surface = false;
 uniform bool environment_enabled = false;
 uniform sampler2D environment_data : filter_nearest, repeat_disable;
 #include "material_detail.gdshaderinc"
+#include "wet_surface.gdshaderinc"
 varying vec3 position_world;
 varying vec3 normal_world;
 
@@ -18,9 +19,13 @@ void vertex() { position_world = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; normal_w
 void fragment() {
 	vec3 color = base_color.rgb;
 	vec3 p = position_world;
+	vec4 sky = environment_enabled ? texelFetch(environment_data,ivec2(0,0),0) : vec4(0.0,0.0,0.0,1.0);
+	float facing_up = smoothstep(0.6,0.96,normal_world.y);
+	float footprint = length(fwidth(p.xz));
 	float grain = 0.5;
 	float effect_weight=surface_effect_weight(length(VERTEX));
-	if(effect_weight>0.0) grain=mix(0.5,fract(sin(dot(floor(p.xz*180.0),vec2(12.9898,78.233)))*43758.5453),effect_weight*0.4);
+	float fine = (1.0-smoothstep(0.004,0.014,footprint))*effect_weight;
+	if(fine>0.0) grain=mix(0.5,fract(sin(dot(floor(p.xz*120.0),vec2(12.9898,78.233)))*43758.5453),fine*0.4);
 	if(support) {
 		// Large formwork panels and dark footings read at distance, with fine
 		// joinery fading through the existing material-quality policy.
@@ -31,22 +36,20 @@ void fragment() {
 		float rib=step(.91,fract((p.x+p.z+p.y)*.5));
 		color=mix(color,vec3(.66,.69,.65),rib*.55);
 	} else if(wall) {
-		float stripe = step(0.5,fract((p.x+p.z)*0.35));
-		color = mix(color,(theme==2 ? vec3(0.05,0.13,0.22) : vec3(0.94,0.96,0.92)),stripe*.72);
-		float seam = step(0.96,fract((p.x+p.z)*0.7));
-		color *= 1.0-seam*0.18;
+		// Short reflector blocks keep the edge legible at night. Filter their
+		// transitions at distance, including on diagonal barriers.
+		float along = (p.x+p.z)*0.48;
+		float stripe = smoothstep(0.29,0.29+clamp(footprint,0.01,0.18),abs(fract(along)-0.5));
+		color = mix(color,vec3(0.94,0.94,0.82),stripe*.82);
+		EMISSION = mix(accent.rgb,color,stripe)*.24*(1.0-sky.w);
 	} else if(floor_surface) {
-		float tile = step(0.98,fract(p.x/4.0))+step(0.98,fract(p.z/4.0));
-		color *= 0.98+0.04*grain;
-		if(theme!=1) color *= 1.0-min(tile,1.0)*0.10;
-		else color *= 0.93+0.07*sin(p.x*0.8)*sin(p.z*0.8);
-	} else if(theme==0) {
-		color *= 0.94+0.12*grain;
-	} else if(theme==1) {
-		color *= 0.90+0.18*grain;
+		vec2 tile=abs(fract(p.xz/4.0)-.5);
+		float seam=smoothstep(.485-clamp(footprint*.12,0.0,.08),.5,max(tile.x,tile.y));
+		if(theme==0) color*=1.0-.20*seam*(1.0-smoothstep(.1,.6,footprint));
+		else if(theme==1) color*=.94+.045*sin(p.x*1.4+p.z*.45)+.05*sin(p.z*.41);
+		else color*=.89+.09*sin(p.x*.6+sin(p.z*.96))+.07*sin(p.z*.47);
 	} else {
-		float join = max(step(0.986,fract(p.x/4.0)),step(0.986,fract(p.z/4.0)));
-		color *= 1.0-join*0.16;
+		color *= 0.92+0.16*grain;
 	}
 	float worn = .5+.5*sin(p.x*.81+sin(p.z*.43)+p.y*.7);
 	if(wall) color *= .91+.09*worn;
@@ -55,8 +58,7 @@ void fragment() {
 		// Material relief adds depth without changing a port or collision size.
 		float side=1.0-smoothstep(.12,.72,abs(normal_world.y));
 		color=mix(color,vec3(.18,.23,.25),side*.42);
-		float joint=step(.988,fract((p.x+p.z)/6.0));
-		color*=1.0-joint*.12;
+		color*=.965+.035*worn;
 	}
 	if(detail_enabled && length(VERTEX)<48.0) {
 		vec4 detail=texture(detail_tile,detail_uv(p,normal_world));
@@ -64,6 +66,12 @@ void fragment() {
 		color*=mix(1.0,detail_luminance(detail.r),relief);
 		if(detail_quality>1) NORMAL=normalize(NORMAL+(VIEW_MATRIX*vec4(detail_bump(p,normal_world)*relief,0.0)).xyz);
 	}
-	ALBEDO = color;
-	ROUGHNESS = shell ? .65 : (theme==2 && !wall && !floor_surface && !support) ? 0.58 : 0.92;
+	float wet=sky.x*facing_up;
+	float snow=sky.y*facing_up;
+	float pool=0.0;
+	if(wet>.2 && effect_weight>0.0) pool=puddle_mask(p,normal_world.y,wet,snow)*effect_weight;
+	ALBEDO = mix(color*(1.0-.18*wet-.10*pool),vec3(.70,.76,.80),.82*snow);
+	float matte = shell ? .65 : (wall || floor_surface || support) ? .91 : .76+.09*worn;
+	ROUGHNESS = mix(mix(matte,.35,wet)-.13*pool,.94,snow);
+	SPECULAR = mix(.32,.50,pool);
 }

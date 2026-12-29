@@ -86,12 +86,19 @@ use these shared MapKit meshes, ports and clearance rules.
 the Client, network worlds and Editor previews (no collision, occupancy or spawn
 role); the collision floor `assembled-venue-floor` stays hidden. The map's optional
 `backdrop` picks the scenery: absent or `rc_arena` keeps the seeded RC venue (floor,
-walls, banners, pits and stands). The seven default-world themes use
+walls, banners, pits and stands). A single MultiMesh fills the paddock with
+static pit markings, canopy ribs, lights and venue-specific stands, trees or
+containers. The seven default-world themes use
 `backdrop_stage.gd`: a themed ground plane, then seeded scatter (4–16 m), buildings
 (20–48 m) and landmarks (58 m) outside the venue floor, at most 96 + 32 + 3 models
 from `godot/backdrops/<theme>/`, copies of the authored default-world models.
-The start gate and direction chevrons are shared. `track_json` reports the
-backdrop; `backdrop_stage_validator` covers every theme.
+The split gantry and timing stripe align with the first effective checkpoint.
+Editor previews use the corresponding source instance and sample. The unlit
+`circuit_paint.gd` batch fits contrasting outer lines, inside curb blocks and
+paired arrows to individual road cross sections. It leaves air gaps open and
+stops after 1,536 quads. `track_json` reports the backdrop. The
+`rc_venue_validator` and `backdrop_stage_validator` check alignment, display
+bounds and scenery.
 
 Bounded (non-standalone) maps get `godot/edge_stage.gd` instead: translucent
 unshaded panels standing on the document rectangle (`map_bounds()`, 12 m, alpha

@@ -62,6 +62,14 @@ func run() -> void:
 	check(grade.texture.gradient.colors==day_colors,"golden weight 0 restores the day curve exactly")
 	var restored := (await capture()).get_pixel(64,64)
 	check(restored==warm,"golden weight 0 restores the rendered day pixel")
+	grade.update(1,0,0,1)
+	var rainy := (await capture()).get_pixel(64,64)
+	check(rainy.b>warm.b+.05 and rainy.r<warm.r-.03 and rainy.g>.50,"wet asphalt keeps bright, cooler midtones")
+	for curve: Array in [GRADE.DAY,GRADE.NIGHT,GRADE.WET]:
+		for i in range(1,curve.size()):
+			var low: Color = curve[i-1]
+			var high: Color = curve[i]
+			check(low.r<high.r and low.g<high.g and low.b<high.b,"no crushed or inverted channel intervals")
 	grade.update(0,0)
 	var night := await capture()
 	var cool := night.get_pixel(64,64)

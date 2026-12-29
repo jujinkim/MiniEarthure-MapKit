@@ -24,9 +24,22 @@ func run() -> void:
 		if not generated.ok: quit(1);return
 		check(JSON.parse_string(native.open_package(file)).ok,"visual fixture load")
 		var assembly: Dictionary = generated.data.document.assembled_track
+		var runtime: Dictionary = JSON.parse_string(native.track_json()).data.assembly
 		var world := Node3D.new();root.add_child(world)
-		var stage := STAGE.create(native.map_bounds(),assembly);world.add_child(stage)
+		var stage := STAGE.create(native.map_bounds(),runtime);world.add_child(stage)
 		check(stage.get_meta("rc_venue_theme")==seed,"seeded venue style")
+		var start := STAGE.point(generated.data.document.courses[0].definition.checkpoints[0].position_cm)
+		check(stage.get_node("TimingGate").position.is_equal_approx(start),"timing stripe follows first gate")
+		check(STAGE.point(STAGE._timing_sample(assembly).position_cm).is_equal_approx(start),"authoring and runtime gates agree")
+		var markings: ArrayMesh = stage.get_node("DirectionMarkings").mesh
+		var count := markings.surface_get_array_len(0)
+		check(count>32*6 and count<=preload("../circuit_paint.gd").MAX_QUADS*6,"bounded stripe and ribbon paint")
+		var seats: MultiMesh = stage.get_node("Paddock").multimesh
+		check(seats.instance_count>60 and seats.instance_count<=512,"bounded arena with instanced details")
+		var colors := VENUE.palette(seed)
+		for road: Color in colors.road:
+			check(absf(road.get_luminance()-colors.road[0].get_luminance())<.06,"consistent road brightness")
+			check(absf(road.get_luminance()-colors.floor.get_luminance())>.075,"road separates from floor")
 		var pending: Array[Node] = [stage];var nodes := 0
 		while not pending.is_empty():
 			var node: Node = pending.pop_back();nodes+=1

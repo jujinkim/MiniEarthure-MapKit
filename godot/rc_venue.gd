@@ -16,9 +16,9 @@ static func surface_key(object_id: String) -> String:
 
 static func palette(seed: int) -> Dictionary:
 	return [
-		{"floor":Color("243849"),"road":[Color("17657a"),Color("23516d"),Color("276c75"),Color("254763")],"accent":Color("ffb72e"),"barrier":Color("ee4545")},
-		{"floor":Color("63933c"),"road":[Color("303a45"),Color("343c47"),Color("323c43"),Color("343a42")],"accent":Color("ffcf3f"),"barrier":Color("e44739")},
-		{"floor":Color("bca97e"),"road":[Color("167edd"),Color("e86627"),Color("6b4bc4"),Color("159c86")],"accent":Color("ffe447"),"barrier":Color("f2ca32")}
+		{"floor":Color("192c38"),"road":[Color("3d606a"),Color("3b5965"),Color("385d68"),Color("426270")],"accent":Color("6bf2d6"),"barrier":Color("197e80")},
+		{"floor":Color("74885e"),"road":[Color("39454b"),Color("3d494d"),Color("414d50"),Color("39454a")],"accent":Color("ffd476"),"barrier":Color("bf5530")},
+		{"floor":Color("a46f50"),"road":[Color("413f50"),Color("484454"),Color("4c495a"),Color("423e52")],"accent":Color("ffaf64"),"barrier":Color("dc543a")}
 	][theme(seed)]
 
 static func material(key: String, seed: int) -> ShaderMaterial:

@@ -2,12 +2,22 @@ extends RefCounted
 ## Scene-owned SDR channel curves for Environment's built-in LUT. Canvas UI is
 ## composed afterwards. A fixed 256px texture fits the existing atmosphere lease.
 const STOPS := [0.0,0.08,0.25,0.5,0.75,1.0]
-const DAY := [Color(0.008,0.010,0.008),Color(0.085,0.090,0.068),Color(0.285,0.290,0.235),Color(0.59,0.57,0.47),Color(0.85,0.81,0.70),Color(1.0,0.98,0.91)]
-const NIGHT := [Color(0,0,0),Color(0.072,0.081,0.096),Color(0.235,0.25,0.275),Color(0.485,0.505,0.535),Color(0.745,0.765,0.79),Color(1,1,1)]
+# Separate shaded asphalt from warm paint without pushing the bright end into
+# clipping. Wet roads shift the toe and middle towards the sky reflection.
+const DAY := [
+	Color(.008,.014,.016), Color(.068,.089,.084), Color(.247,.278,.254),
+	Color(.578,.554,.468), Color(.828,.797,.729), Color(1,.98,.91)]
+const WET := [
+	Color(.005,.012,.021), Color(.062,.087,.101), Color(.228,.274,.293),
+	Color(.524,.548,.542), Color(.811,.793,.753), Color(1,.985,.95)]
+const NIGHT := [
+	Color.BLACK, Color(.064,.089,.114), Color(.216,.27,.304),
+	Color(.478,.529,.561), Color(.775,.787,.785), Color(1,.99,.96)]
 var texture := GradientTexture1D.new()
 var _day := -1.0
 var _snow := -1.0
 var _golden := -1.0
+var _wet := -1.0
 
 func _init() -> void:
 	texture.width = 256
@@ -25,16 +35,19 @@ static func golden_stop(index: int) -> Color:
 	return Color(minf(day.r*(1.0+0.07*w),1.0),minf(day.g,1.0),minf(day.b*(1.0-0.10*w),1.0))
 
 ## `golden` (sky_hour.gd) blends the daylight curves towards golden_stop.
-func update(daylight: float, snow_cover: float, golden := 0.0) -> void:
+func update(daylight: float, snow_cover: float, golden := 0.0, wetness := 0.0) -> void:
 	var day := clampf(daylight,0.0,1.0)
 	var snow := clampf(snow_cover,0.0,1.0)
 	var warm := clampf(golden,0.0,1.0)
-	if absf(day-_day)<0.002 and absf(snow-_snow)<0.002 and absf(warm-_golden)<0.002: return
+	var wet := clampf(wetness,0.0,1.0)
+	if absf(day-_day)<0.002 and absf(snow-_snow)<0.002 and absf(warm-_golden)<0.002 and absf(wet-_wet)<0.002: return
 	_day = day
 	_snow = snow
 	_golden = warm
+	_wet = wet
 	var colors := PackedColorArray()
 	for index in STOPS.size():
 		var neutral := Color(STOPS[index],STOPS[index],STOPS[index])
-		colors.append(NIGHT[index].lerp((DAY[index] as Color).lerp(golden_stop(index),warm).lerp(neutral,snow*0.92),day))
+		var lit := (DAY[index] as Color).lerp(WET[index],wet).lerp(golden_stop(index),warm)
+		colors.append(NIGHT[index].lerp(lit.lerp(neutral,snow*0.92),day))
 	texture.gradient.colors = colors

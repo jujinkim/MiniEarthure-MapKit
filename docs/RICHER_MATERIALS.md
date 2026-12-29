@@ -74,7 +74,11 @@ consumer limits still govern admission; borrowers retain charges after shutdown.
 ## Track and authored scenery
 
 `rc_venue.surface_key` is the single Editor/runtime classifier for road, wall,
-outer shell and structural support materials. Panel seams, dark side faces,
+outer shell and structural support materials. The three seed palettes pair
+petrol and mint, sage and gold, or clay and copper. Road segments use nearby
+tones within a venue. The shared weather texture drives upward wet sheen,
+puddles and snow cover. Reflective barrier blocks remain visible after dark.
+Surface grain fades with the pixel footprint. Panel seams, dark side faces,
 formwork bands and shell ribs use the existing meshes; catalogue IDs, ports,
 drive surfaces and collision dimensions are unchanged. Pipes, loops, halfpipes
 and static attachments share `gimmick_geometry.structure_material`; stored colour
