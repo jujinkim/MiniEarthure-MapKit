@@ -59,6 +59,7 @@ uniform float building_seed = 0.5;
 // 3 commercial, 4 industrial, 5 public. Floor pitch is in scene metres (3 m ÷ D).
 uniform int facade_kind = 0;
 uniform int regional_ground = 0;
+uniform int regional_roof = 0; // 1 concrete, 2 sheet metal
 uniform float regional_scale = 1.0;
 uniform int regional_arch = 0;
 uniform vec4 regional_trim : source_color = vec4(0.12,0.28,0.5,1.0);
@@ -492,6 +493,40 @@ void fragment() {
     if(effect_weight>0.0 && !vegetation) {
         float grain = fract(sin(dot(floor(world_position.xz*36.0+world_position.y*17.0),vec2(12.9898,78.233)))*43758.5453);
         color *= 1.0 + (0.016*grain-0.008)*effect_weight;
+    }
+    // Flat regional roofs use their own source material. A building phase
+    // keeps seams continuous at cell boundaries, including on miniature maps.
+    // Modulation disappears into the catalogue colour on the distant mesh.
+    if(regional_roof>0 && !distant && world_normal.y>.975 && effect_weight>0.0) {
+        vec2 p=world_position.xz*regional_scale;
+        vec2 fp=max((abs(position_dx.xz)+abs(position_dy.xz))*regional_scale,vec2(.0001));
+        uint identity=facade_pcg(uint(round(UV.x*65535.0))^147386u);
+        vec2 phase=vec2(facade_unit(identity),facade_unit(identity^317u));
+        float weight=effect_weight*(1.0-smoothstep(.09,.38,max(fp.x,fp.y)));
+        float patina=sin(p.x*.45+sin(p.y*.6))*.04+.07*(phase.x-.5);
+        vec2 panels=p/(regional_roof==1 ? vec2(2.1,2.8) : vec2(.55,3.6))+phase;
+        vec2 fw=fp/(regional_roof==1 ? vec2(2.1,2.8) : vec2(.55,3.6));
+        float groove=max(facade_span(panels.x,.0,.024,fw.x),facade_span(panels.y,.0,.018,fw.y));
+        float rim=max(facade_span(panels.x,.024,.044,fw.x),facade_span(panels.y,.018,.033,fw.y));
+        vec3 shade=vec3(1.0+patina-.42*groove+.23*rim);
+        if(regional_roof==1) {
+            // Coated slabs, fine rain channels and a pair of recessed vents
+            // at the service joint. Integrate rather than threshold fine ribs.
+            vec2 cell=p/7.2+phase;
+            vec2 foot=fp/7.2;
+            float channel=facade_span(cell.x,.945,.975,foot.x);
+            float box=facade_span(cell.x,.685,.933,foot.x)*facade_span(cell.y,.13,.31,foot.y);
+            float grille=facade_span(cell.x,.70,.918,foot.x)*facade_span(cell.y,.148,.29,foot.y);
+            float slat=facade_span(cell.x*42.0,.38,.95,foot.x*42.0);
+            float gap=facade_span(cell.x,.8,.818,foot.x);
+            shade*=mix(vec3(1.04,1.00,.98),vec3(.79,1.01,1.08),phase.y);
+            shade*=1.0-channel*.24+box*.22-grille*(.44+.52*slat)*(1.0-gap);
+        } else {
+            float seam=facade_span(panels.x*3.0,.40,.63,fw.x*3.0);
+            shade*=1.06-seam*.26;
+        }
+        color*=mix(vec3(1.0),shade,weight);
+        surface_roughness=mix(surface_roughness,regional_roof==1 ? .72 : .52,weight*.64);
     }
     // Broad cover keeps its mean colour at distance; rows, stones and clumps
     // distinguish land-cover appearances without changing traction or geometry.

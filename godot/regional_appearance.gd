@@ -44,6 +44,8 @@ static func bind(material: ShaderMaterial, key: String, design: Dictionary = {})
 	var record := entry(key)
 	material.set_shader_parameter("roughness",float(record.get("roughness_per_mille",900))/1000.0)
 	material.set_shader_parameter("metallic",float(record.get("metallic_per_mille",0))/1000.0)
+	if key.begins_with("roof/"):
+		material.set_shader_parameter("regional_roof",{"concrete":1,"metal":2}.get(record.get("detail",""),0))
 	if key.begins_with("ground/"):
 		material.set_shader_parameter("regional_ground",GROUNDS.find(key.get_slice("/",1))+1)
 		if key == "ground/ice": material.set_shader_parameter("roughness",0.22)
@@ -79,11 +81,15 @@ static func batches(p: Dictionary, cancelled: Callable = Callable()) -> Array:
 			if cancelled.is_valid() and cancelled.call(): return []
 			var batch := {"key":key.get_slice("|",0),"vertices":PackedVector3Array(),"normals":PackedVector3Array(),"uv":PackedVector2Array(),"uv2":PackedVector2Array(),"custom0":PackedFloat32Array()}
 			var facade := key.begins_with("building/")
+			var roof := key.begins_with("roof/")
 			for i in range(first,mini(first+256,indices.size())):
 				for c in 3:
 					var index := indices[i]*3+c
 					batch.vertices.append(vertices[index]); batch.normals.append(normals[index])
 					if facade: batch.uv2.append(seeds[index]); batch.custom0.append(tops[index])
+					# Procedural roof surfaces are world-mapped. Reuse their
+					# existing UV channel for a phase stable across cell cuts.
+					elif roof: batch.uv.append(seeds[index])
 					else: batch.uv.append(Vector2(vertices[index].x,vertices[index].z))
 			result.append(batch)
 	return result

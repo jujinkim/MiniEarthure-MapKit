@@ -77,8 +77,6 @@ use these shared MapKit meshes, ports and clearance rules.
   skipped. Manual attachments keep their explicit handedness and wall side. Source
   recompilation shares the same placement calculation; saved geometry is unchanged.
   Grind rails and air-ring dimensions are unchanged.
-- Up to 64 display-only direction chevrons per stage at 24 m intervals on flat road
-  (no collision, occupancy, spawn role or shadow).
 
 ## Venue and backdrops
 
@@ -95,8 +93,13 @@ from `godot/backdrops/<theme>/`, copies of the authored default-world models.
 The split gantry and timing stripe align with the first effective checkpoint.
 Editor previews use the corresponding source instance and sample. The unlit
 `circuit_paint.gd` batch fits contrasting outer lines, inside curb blocks and
-paired arrows to individual road cross sections. It leaves air gaps open and
-stops after 1,536 quads. `track_json` reports the backdrop. The
+paired arrows to individual road cross sections. Each eligible path begins
+with an arrow pair and spaces subsequent pairs by at least 8 m of travel.
+Paint stops at 1,536 quads. `circuit_finish.gd` follows adjacent drive and
+drift samples on the main ribbon. Bank transitions subdivide across the
+width for the tyre marks. A service apron lies on the RC venue floor. Each
+layer has a 768-quad limit. These shadowless layers have no collision or spawn
+role. `track_json` reports the backdrop. The
 `rc_venue_validator` and `backdrop_stage_validator` check alignment, display
 bounds and scenery.
 

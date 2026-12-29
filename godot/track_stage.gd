@@ -100,6 +100,7 @@ static func create(_bounds: PackedInt64Array, assembly: Dictionary, backdrop := 
 				label(root,str(i+1),p+Vector3(0,1,1.32),1.2,Color.WHITE)
 		label(root,VENUE.NAMES[theme],Vector3(center.x,floor_y+4,lo.z-12),1.2,colors.accent)
 		_arena_detail(root,center,extent,lo,hi,floor_y,colors,theme)
+	preload("./circuit_finish.gd").build(root,assembly,colors,floor_y,not themed)
 	preload("./circuit_paint.gd").new().build(root,assembly,colors.accent,gate,width)
 	root.set_meta("rc_display_only",true)
 	return root

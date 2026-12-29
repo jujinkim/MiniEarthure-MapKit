@@ -45,7 +45,10 @@ and the architecture's wall shades of the source material family vary per solid
 
 Source wall/roof materials use catalogue colours and physical-looking roughness
 and metallic response. Existing window and night-lighting patterns retain scaled
-floor pitch. Classified bodies do not enter the random facade-finish palette or
+floor pitch. Nearby flat roofs use the building seed in UV to phase concrete
+slabs with rain channels and paired vents, or narrow metal panels. Patterns
+use scaled world coordinates, stay continuous across cell cuts and fade to
+the catalogue colour at distance. Classified bodies do not enter the random facade-finish palette or
 unrelated rooftop-fixture selection. A region profile change creates new appearance
 identities and invalidates draft preview identity even when collision is unchanged.
 

@@ -20,6 +20,12 @@ func check(value: bool, label: String) -> void:
 func _initialize() -> void: run.call_deferred()
 func run() -> void:
 	clipped_faces()
+	var sample:=Vector2(.379,1000.8)
+	var roof_batches:=APPEARANCE.batches({"regional_keys":PackedStringArray(["roof/concrete"]),
+		"regional_vertices":PackedVector3Array([Vector3.ZERO,Vector3.RIGHT,Vector3.BACK]),
+		"regional_normals":PackedVector3Array([Vector3.UP,Vector3.UP,Vector3.UP]),
+		"regional_seeds":PackedVector2Array([sample,sample,sample])})
+	check(roof_batches.size()==1 and roof_batches[0].uv==PackedVector2Array([sample,sample,sample]),"roof phase follows clipped vertex identity")
 	for size in [128,256,512]:
 		var cache := CACHE.new(func(n): return Lease.new(n))
 		cache.environment_profile = PROFILE.defaults()
@@ -28,6 +34,10 @@ func run() -> void:
 		var context: RefCounted = cache.environment_context()
 		check(context.tiles.size() == 2 and context.tiles.sand.get_width() == size,"only selected texture tier loads")
 		var material: ShaderMaterial = context.generated_material(Color.WHITE,"sand")
+		for key in ["roof/concrete","roof/metal","roof/dark_tile"]:
+			var roof: ShaderMaterial=context.generated_material(APPEARANCE.color(key),"concrete")
+			APPEARANCE.bind(roof,key)
+			check(roof.get_shader_parameter("regional_roof")=={"roof/concrete":1,"roof/metal":2,"roof/dark_tile":0}[key],"regional roof finish "+key)
 		var old: Texture2D = material.get_shader_parameter("detail_tile")
 		check(cache.require_environment_tiles(["ice"]),"admit added material")
 		check(cache.material_context() == context,"pending neighbour preserves existing context")
@@ -156,6 +166,7 @@ func render_sets() -> void:
 				check(viewport.get_texture().get_image().save_png(output+"/"+scene_name+"-far.png")==OK,"distant capture "+scene_name)
 				distant.cancel(far_job)
 		captured.resize(384,288,Image.INTERPOLATE_LANCZOS)
+		if captured.get_format()!=gallery.get_format(): captured.convert(gallery.get_format())
 		gallery.blit_rect(captured,Rect2i(0,0,384,288),Vector2i((index%4)*384,(index/4)*288))
 		index += 1
 		world.queue_free();label.queue_free();cache.shutdown()

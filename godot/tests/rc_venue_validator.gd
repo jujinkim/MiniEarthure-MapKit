@@ -34,6 +34,15 @@ func run() -> void:
 		var markings: ArrayMesh = stage.get_node("DirectionMarkings").mesh
 		var count := markings.surface_get_array_len(0)
 		check(count>32*6 and count<=preload("../circuit_paint.gd").MAX_QUADS*6,"bounded stripe and ribbon paint")
+		for layer in ["RoadWear","ServiceApron"]:
+			var band: MeshInstance3D=stage.get_node(layer)
+			var meshes:=band.mesh.surface_get_arrays(0)
+			var verts: PackedVector3Array=meshes[Mesh.ARRAY_VERTEX]
+			check(not verts.is_empty() and verts.size()<=preload("../circuit_finish.gd").MAX_SEGMENTS*6,layer+" vertex budget")
+			check(verts.size()==meshes[Mesh.ARRAY_TEX_UV].size(),layer+" longitudinal texture")
+			for v in verts:
+				check(v.is_finite(),layer+" finite mesh")
+				if layer=="ServiceApron": check(v.y<float(runtime.floor.min_cm[1])*.01+.025,"apron stays below deck")
 		var seats: MultiMesh = stage.get_node("Paddock").multimesh
 		check(seats.instance_count>60 and seats.instance_count<=512,"bounded arena with instanced details")
 		var colors := VENUE.palette(seed)
